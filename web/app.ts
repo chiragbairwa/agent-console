@@ -10,6 +10,8 @@ import { openSendDialog } from './sendtohost';
 import { pasteText, pathsFromDrop } from './drop';
 import { VERSION } from '../src/version';
 import { versionLabel } from './version';
+import { DocViewer } from './viewer';
+import { relInside } from '../src/docpath';
 
 /** One agent from GET /api/agents. */
 interface AgentOpt { key: string; label: string; kind: 'select' | 'text'; choices?: string[]; default?: string }
@@ -546,11 +548,28 @@ function openFocus(id: string) {
   if (focus?.id === id) { focus.term.focus(); return; }
   if (focus) focus.term.dispose(boxSize(focus.id));
   $('#focus').hidden = false;
-  focus = { id, term: new FocusTerm(id, $('#fTerm')) };
+  if (viewer.workerId !== id) viewer.close();
+  focus = { id, term: new FocusTerm(id, $('#fTerm'), openDocLink) };
   renderFocus();
 }
+// ---------- file viewer (Markdown and HTML files of the focus worker) ----------
+const viewer = new DocViewer($('#focus'), esc, { onClose: () => { $('#fFiles').classList.remove('on'); focus?.term.focus(); } });
+function openViewer(rel?: string) {
+  const w = focus && workers.get(focus.id); if (!w) return;
+  $('#fFiles').classList.add('on');
+  void viewer.open({ id: w.id, name: w.name, cwd: w.cwd }, rel);
+}
+/** A path that the user clicked in the focus terminal. */
+function openDocLink(path: string) {
+  const w = focus && workers.get(focus.id); if (!w) return;
+  const rel = relInside(w.cwd, path);
+  if (!rel) { feed(`The viewer shows files below ${w.cwd} only, and no hidden files: ${path}`); return; }
+  openViewer(rel);
+}
+$('#fFiles').onclick = () => viewer.isOpen ? viewer.close() : openViewer();
 function closeFocus() {
   if (!focus) return;
+  viewer.close();
   focus.term.dispose(boxSize(focus.id)); focus = null;
   $('#focus').hidden = true;
   canvas.draw();
@@ -915,7 +934,7 @@ document.addEventListener('keydown', e => {
   const typing = t.matches('input,select,textarea') || !!t.closest('.xterm');
   if (e.key === 'Escape' && !t.closest('.xterm')) {
     const dlg = document.getElementById('importDlg');
-    if (dlg) { if (!dlg.dataset.busy) dlg.remove(); } else if (pop) closePop(); else if (focus) closeFocus(); else { sel.clear(); renderAll(); t.blur?.(); }
+    if (dlg) { if (!dlg.dataset.busy) dlg.remove(); } else if (pop) closePop(); else if (viewer.isOpen) viewer.close(); else if (focus) closeFocus(); else { sel.clear(); renderAll(); t.blur?.(); }
     return;
   }
   if (e.key === 'Escape' && focus && e.shiftKey) { closeFocus(); return; } // Shift+Esc leaves focus from inside the terminal

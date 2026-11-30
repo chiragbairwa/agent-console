@@ -6,7 +6,7 @@ import { listDirs } from './dirs';
 import { listBranches } from './branches';
 import { listRepos } from './repos';
 import { lastMessages, transcriptPath } from './external';
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Server, ServerWebSocket } from 'bun';
 import page from '../web/index.html';
 import { handleHook } from './hookserver';
@@ -19,6 +19,7 @@ import { listRemoteBranches, listRemoteDirs, listRemoteRepos } from './remotefs'
 import type { HostLink } from './ssh';
 import { isLocal, parseSshConfig, validateHost } from './hosts';
 import { checkHost } from './hostcheck';
+import { docResponse, listLocalDocs, listRemoteDocs, readLocalDoc, readRemoteDoc } from './viewer';
 import { saveHosts } from './store';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -58,12 +59,17 @@ export function startServer(o: ServerOpts): Server<WsData> {
   const toolHandler: ToolHandler = o.handleTool ?? (defaultHandleTool as ToolHandler);
   let port = o.port;
 
-  const hostOk = (req: Request) => {
-    const host = req.headers.get('host') ?? '';
+  // The capability for /view/ URLs. It is not the console token: a viewed page can see its own URL.
+  const viewToken = randomBytes(24).toString('hex');
+  const okHostList = () => {
     const okHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     // A remote console reaches this server through its reverse tunnel, on the tunnel port.
     for (const l of hosts.all()) if (l.tunnelPort() !== port) okHosts.push(`127.0.0.1:${l.tunnelPort()}`);
-    if (!okHosts.includes(host)) return false;
+    return okHosts;
+  };
+  const hostOk = (req: Request) => {
+    const okHosts = okHostList();
+    if (!okHosts.includes(req.headers.get('host') ?? '')) return false;
     const origin = req.headers.get('origin');
     return !origin || okHosts.some(h => origin === `http://${h}`);
   };
@@ -216,6 +222,13 @@ export function startServer(o: ServerOpts): Server<WsData> {
           try { hosts.link(to); } catch { return json({ error: 'unknown host' }, 404); }
           try { return json(await sendPreview(reg, hosts, w.id, to)); } catch (e) { return json({ error: (e as Error).message }, 500); }
         }
+        if (w && parts[3] === 'docs') {
+          const view = `/view/${viewToken}/${w.id}/`;
+          if (isLocal(w.host)) return json({ ...listLocalDocs(w.cwd), view });
+          const rl = upLink(w.host!);
+          if (rl instanceof Response) return rl;
+          try { return json({ ...await listRemoteDocs(rl, w.cwd), view }); } catch (e) { return json({ error: (e as Error).message }, 500); }
+        }
         if (!w || parts[3] !== 'transcript') return json({ error: 'not found' }, 404);
         const messages = w.sessionId ? lastMessages(transcriptPath(w.cwd, w.sessionId), 20) : [];
         return json({ messages });
@@ -281,6 +294,23 @@ export function startServer(o: ServerOpts): Server<WsData> {
     }
   }
 
+  /** One file below the folder of a worker, for the file viewer. */
+  async function serveDoc(id: string, encoded: string, source: boolean, theme?: string): Promise<Response> {
+    const notFound = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+    const w = reg.get(id);
+    if (!w) return notFound();
+    let rel: string;
+    try { rel = encoded.split('/').map(decodeURIComponent).join('/'); } catch { return notFound(); }
+    let data: Uint8Array<ArrayBuffer> | null;
+    if (isLocal(w.host)) data = readLocalDoc(w.cwd, rel);
+    else {
+      const rl = upLink(w.host!);
+      if (rl instanceof Response) return rl;
+      data = await readRemoteDoc(rl, w.cwd, rel).catch(() => null);
+    }
+    return data ? docResponse(rel, data, source, theme) : notFound();
+  }
+
   const server = Bun.serve<WsData>({
     hostname: o.hostname ?? '127.0.0.1',
     port: o.port,
@@ -297,6 +327,12 @@ export function startServer(o: ServerOpts): Server<WsData> {
       // Public: the window name and icon. Chrome fetches the manifest without cookies.
       if (url.pathname === '/manifest.webmanifest' && hostOk(req)) return Response.json(MANIFEST, { headers: { 'content-type': 'application/manifest+json' } });
       if (url.pathname === '/icon.svg' && hostOk(req)) return new Response(ICON_SVG, { headers: { 'content-type': 'image/svg+xml' } });
+      // A sandboxed page sends "Origin: null", so only the Host header and the view token count here.
+      const view = url.pathname.match(/^\/view\/([0-9a-f]+)\/([a-z0-9-]+)\/(.+)$/);
+      if (view) {
+        if (req.method !== 'GET' || !okHostList().includes(req.headers.get('host') ?? '') || !sameToken(view[1], viewToken)) return forbidden();
+        return serveDoc(view[2]!, view[3]!, url.searchParams.has('source'), url.searchParams.get('theme') ?? undefined);
+      }
       if (!authed(req, url)) return forbidden();
       if (url.pathname === '/ws/state') return srv.upgrade(req, { data: { kind: 'state' } }) ? undefined : forbidden();
       const term = url.pathname.match(/^\/ws\/term\/([a-z0-9-]+)$/);

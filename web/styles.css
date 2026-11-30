@@ -127,7 +127,31 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
 .fbody{display:grid;grid-template-columns:1fr;gap:10px;min-height:0}
 .fbody.info{grid-template-columns:1fr 250px}
 .fbody:not(.info) .finfo{display:none}
-#fInfo.on{border-color:var(--accent);color:var(--accent)}
+#fInfo.on,#fFiles.on{border-color:var(--accent);color:var(--accent)}
+/* File viewer: covers the terminal row of focus mode. The terminal keeps running behind it. */
+.fhd{grid-row:1;grid-column:1}.fbody{grid-row:2;grid-column:1}#focus>.strip{grid-row:3;grid-column:1}
+#viewer{grid-row:2;grid-column:1;z-index:2;background:var(--bg);min-height:0;display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:10px}
+#viewer[hidden]{display:none}
+#viewer .vside{display:flex;flex-direction:column;min-height:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#viewer .vhd{display:flex;align-items:center;gap:6px;padding:8px 10px 4px}
+#viewer .vq{margin:4px 10px 8px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+#viewer .vlist{flex:1;overflow:auto;border-top:1px solid var(--line)}
+#viewer .vlist .empty{padding:10px}
+.vrow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:var(--panel);padding:6px 10px}
+.vrow:hover{background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+.vrow.on{background:color-mix(in srgb,var(--accent) 18%,var(--panel))}
+.vrow .vic{flex:none;width:36px;font-size:9px;font-weight:700;text-align:center;border-radius:4px;padding:1px 0;color:#fff;background:var(--accent)}
+.vrow .vname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vrow .vname small{display:block;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis}
+.vrow .vage{flex:none;font-size:11px;color:var(--muted)}
+#viewer .vmain{display:grid;grid-template-rows:auto 1fr;min-height:0;min-width:0;gap:6px}
+#viewer .vbar{display:flex;align-items:center;gap:8px;min-width:0}
+#viewer .vpath{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#viewer .tb:disabled{opacity:.5;cursor:not-allowed}
+#viewer .vframe{width:100%;height:100%;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:0}
+#viewer .vframe[hidden],#viewer .vempty[hidden]{display:none}
+#viewer .vempty{display:grid;place-items:center;border:1px dashed var(--line);border-radius:10px}
+@media (max-width:720px){#viewer{grid-template-columns:1fr;grid-template-rows:minmax(120px,35%) 1fr}}
 .fterm{background:var(--term);border-radius:8px;padding:4px;min-height:0;overflow:hidden;box-shadow:var(--shadow)}
 .finfo{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow:auto}
 .finfo h3{margin:0 0 8px;font-size:11px;text-transform:uppercase;color:var(--muted)}

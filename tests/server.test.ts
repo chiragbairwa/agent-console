@@ -724,3 +724,66 @@ describe('host api', () => {
     expect(await r.json()).toEqual({ error: 'no such folder' });
   });
 });
+
+describe('file viewer routes', () => {
+  const nova = () => reg.workers().find(w => w.name === 'Nova')!;
+  async function docs() {
+    writeFileSync(join(nova().cwd, 'plan.md'), '# Plan\n\n<script>alert(1)</script>');
+    writeFileSync(join(nova().cwd, 'page.html'), '<p>hi</p>');
+    writeFileSync(join(nova().cwd, '.env'), 'SECRET=1');
+    const r = await fetch(`${base}/api/workers/${nova().id}/docs`, { headers: auth });
+    expect(r.status).toBe(200);
+    return await r.json() as { root: string; view: string; files: { path: string }[] };
+  }
+
+  test('GET /api/workers/:id/docs lists the files and gives the /view/ base', async () => {
+    const d = await docs();
+    expect(d.root).toBe(nova().cwd);
+    expect(d.files.map(f => f.path).sort()).toEqual(['page.html', 'plan.md']);
+    expect(d.view).toMatch(new RegExp(`^/view/[0-9a-f]{48}/${nova().id}/$`));
+    expect(d.view).not.toContain(TOKEN);
+  });
+
+  test('the docs list needs the console token', async () => {
+    expect((await fetch(`${base}/api/workers/${nova().id}/docs`)).status).toBe(403);
+  });
+
+  test('a Markdown file is rendered in a sandbox; "Origin: null" from the sandbox is allowed', async () => {
+    const d = await docs();
+    const r = await fetch(`${base}${d.view}plan.md`, { headers: { origin: 'null' } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-security-policy')).toStartWith('sandbox allow-scripts');
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('access-control-allow-origin')).toBe('null');
+    expect(await r.text()).toContain('<h1 id="plan">Plan</h1>');
+    const src = await fetch(`${base}${d.view}plan.md?source=1`);
+    expect(await src.text()).toStartWith('# Plan');
+    const html = await fetch(`${base}${d.view}page.html`);
+    expect(html.headers.get('content-type')).toContain('text/html');
+    expect(await html.text()).toBe('<p>hi</p>');
+  });
+
+  test('a wrong view token, the console token, a POST or a wrong Host header is refused', async () => {
+    const d = await docs();
+    const bad = d.view.replace(/\/view\/[0-9a-f]+\//, `/view/${'b'.repeat(48)}/`);
+    expect((await fetch(`${base}${bad}plan.md`)).status).toBe(403);
+    expect((await fetch(`${base}${d.view.replace(/\/view\/[0-9a-f]+\//, `/view/${TOKEN}/`)}plan.md`)).status).toBe(403);
+    expect((await fetch(`${base}${d.view}plan.md`, { method: 'POST' })).status).toBe(403);
+    expect((await fetch(`${base}${d.view}plan.md`, { headers: { host: 'evil.example' } })).status).toBe(403);
+  });
+
+  test('a hidden file, an encoded "..", a missing file or an unknown worker gives 404', async () => {
+    const d = await docs();
+    expect((await fetch(`${base}${d.view}.env`)).status).toBe(404);
+    expect((await fetch(`${base}${d.view}%2e%2e%2fsecret.md`)).status).toBe(404);
+    expect((await fetch(`${base}${d.view}..%2F..%2Fetc%2Fpasswd`)).status).toBe(404);
+    expect((await fetch(`${base}${d.view}nope.md`)).status).toBe(404);
+    expect((await fetch(`${base}${d.view.replace(nova().id, 'ghost')}plan.md`)).status).toBe(404);
+  });
+
+  test('the view token does not open the console API', async () => {
+    const d = await docs();
+    const vt = d.view.split('/')[2]!;
+    expect((await fetch(`${base}/api/state?token=${vt}`)).status).toBe(403);
+  });
+});

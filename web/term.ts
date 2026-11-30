@@ -1,6 +1,7 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import { docLinks } from '../src/docpath';
 
 /** Sent on real keystrokes only, so the server can tell them from automatic terminal replies. */
 const TYPING = '{"typing":1}';
@@ -99,11 +100,22 @@ export class FocusTerm {
   private disposed = false;
   private retry: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(readonly id: string, el: HTMLElement) {
+  /** `onDoc` gets a Markdown or HTML path that the user clicks in the terminal. */
+  constructor(readonly id: string, el: HTMLElement, onDoc?: (path: string) => void) {
     el.innerHTML = '';
     this.term = new Terminal({ fontSize: 14, theme: THEME, cursorBlink: true, scrollback: 5000 });
     this.term.loadAddon(this.fit);
     this.term.open(el);
+    if (onDoc) this.term.registerLinkProvider({
+      provideLinks: (y, cb) => {
+        const line = this.term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+        const links = docLinks(line).map(l => ({
+          range: { start: { x: l.start + 1, y }, end: { x: l.start + l.path.length, y } },
+          text: l.path, activate: () => onDoc(l.path),
+        }));
+        cb(links.length ? links : undefined);
+      },
+    });
     this.term.onData(d => this.send(new TextEncoder().encode(d)));
     this.term.onKey(() => this.send(TYPING));
     el.addEventListener('paste', () => this.send(TYPING), true);

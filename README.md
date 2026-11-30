@@ -152,6 +152,14 @@ agent-console install-launcher   # Linux: add "Agent Console" to the app menu
 - **Focus mode:**
   - Open a terminal full size: double-click a title bar, click ⤢, or press `1`–`9`.
   - Leave focus mode: **Shift+Esc** or **Back to Map**. Plain Esc goes to Claude.
+- **Files (Markdown and HTML viewer):**
+  - In focus mode, click **Files**. The list shows the `.md` and `.html` files in the folder of the worker. The newest file is first.
+  - Type in the filter to find a file. Click a file to read it. **Source** shows the plain text.
+  - Click a `.md` or `.html` path in the focus terminal to open that file in the viewer.
+  - Markdown shows in GitHub style: tables, task lists and code blocks. A `mermaid` block shows a diagram (this needs the network).
+  - The viewer shows only files below the folder of the worker. It does not show hidden files or folders, for example `.env` or `.git`. In a Git repository, `.gitignore` applies to the list.
+  - **Esc** closes the viewer. The terminal continues to run behind it.
+  - Security: each file shows in a sandbox with its own origin. A script in a file cannot read the console cookie or call the console API.
 - **Box size:**
   - Drag the grip in the bottom-right corner of a box to resize it. The console saves the size.
   - Double-click the grip to go back to the default size.
