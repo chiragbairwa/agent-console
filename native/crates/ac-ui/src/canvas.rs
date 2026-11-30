@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use ac_client::model::{Changed, Console};
-use ac_client::{ClientEvent, Command, ConnState, Worker};
+use ac_client::{ClientEvent, Command, ConnState, Endpoint, NeedKind, Worker};
 use ac_term::TermGrid;
 use async_channel::Sender;
 use gpui::{
@@ -18,6 +18,9 @@ use gpui::{
 };
 
 use crate::camera::{Box2, Camera, Pt};
+use crate::input::{InputEvent, TextInput};
+use crate::needs::{self, NeedAction};
+use crate::sendbox;
 use crate::term_view::{Fit, TermView, cell_width, line_height};
 use crate::theme::{self, Theme};
 use crate::tiles::Visibility;
@@ -33,6 +36,10 @@ pub const HEAD_H: f32 = 30.;
 pub const TILE_MARGIN: f32 = 8.;
 /// The top bar height, in screen pixels.
 pub const TOP_H: f32 = 40.;
+/// The command bar height, in screen pixels.
+pub const CMD_H: f32 = 44.;
+/// The side panel width, in screen pixels.
+pub const ASIDE_W: f32 = 300.;
 
 /// The world size of a box with no saved size: the BASE terminal at the tile font.
 pub fn default_box(cell_w: f32) -> (f32, f32) {
@@ -90,6 +97,11 @@ pub struct ConsoleApp {
     theme: Theme,
     handle: FocusHandle,
     pub last_error: Option<String>,
+    ep: Endpoint,
+    /// The command bar input.
+    cmd: Entity<TextInput>,
+    /// The answer field of each question need, by need id.
+    answers: HashMap<String, Entity<TextInput>>,
 }
 
 fn pt(p: Point<Pixels>) -> Pt {
@@ -100,7 +112,22 @@ fn pt(p: Point<Pixels>) -> Pt {
 }
 
 impl ConsoleApp {
-    pub fn new(tx: Sender<Command>, cx: &mut Context<Self>) -> Self {
+    pub fn new(tx: Sender<Command>, ep: Endpoint, cx: &mut Context<Self>) -> Self {
+        let cmd = cx.new(|cx| {
+            TextInput::new("Talk to the advisor. @name … sends to one worker. Shift+click title bars to send to several.  ( / to type )", cx)
+        });
+        cx.subscribe(&cmd, |this, input, ev: &InputEvent, cx| match ev {
+            InputEvent::Submit => {
+                let text = input.read(cx).text();
+                let sel: Vec<String> = this.sel.iter().cloned().collect();
+                if let Some(body) = sendbox::send_body(&text, &sel) {
+                    this.post("/api/send".into(), body);
+                    input.update(cx, |i, cx| i.clear(cx));
+                }
+            }
+        })
+        .detach();
+        cx.observe(&cmd, |_, _, cx| cx.notify()).detach();
         // A tick each second: tiles that left the screen unsubscribe after 2 s.
         cx.spawn(async move |this, cx| {
             loop {
@@ -129,6 +156,9 @@ impl ConsoleApp {
             theme: theme::dark(),
             handle: cx.focus_handle(),
             last_error: None,
+            ep,
+            cmd,
+            answers: HashMap::new(),
         }
     }
 
@@ -426,6 +456,11 @@ impl ConsoleApp {
             return;
         }
         match k.key.as_str() {
+            "/" => {
+                let fh = self.cmd.read(cx).focus_handle(cx);
+                fh.focus(window, cx);
+                cx.stop_propagation();
+            }
             "f" => {
                 if self.sel.len() == 1 {
                     let id = self.sel.iter().next().cloned().unwrap();
@@ -928,8 +963,8 @@ impl ConsoleApp {
     /// above the strip, left of the details panel when it is open.
     fn focus_fit(&self) -> Fit {
         Fit::Window {
-            top: TOP_H + 36. + 30.,
-            right: if self.show_details { 320. } else { 0. },
+            top: TOP_H + 36. + 30. + CMD_H,
+            right: ASIDE_W + if self.show_details { 320. } else { 0. },
         }
     }
 
@@ -940,6 +975,273 @@ impl ConsoleApp {
         }
         self.close_focus(window, cx);
         self.open_focus(id, window, cx);
+    }
+
+    fn render_canvas(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let workers: Vec<Worker> = self.console.workers.values().cloned().collect();
+        let boxes: Vec<_> = workers.iter().map(|w| self.render_box(w, cx)).collect();
+        let empty = workers.is_empty();
+        let t = &self.theme;
+        div()
+            .id("canvas")
+            .relative()
+            .flex_1()
+            .overflow_hidden()
+            .bg(t.bg)
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_bg_down))
+            .on_mouse_move(cx.listener(Self::on_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
+            .on_scroll(cx.listener(Self::on_wheel))
+            .children(boxes)
+            .when(empty, |d| {
+                d.child(div().p_4().text_color(t.muted).child(match self.conn {
+                    ConnState::Up => "No workers yet.",
+                    ConnState::Reconnecting => "Connecting to the console…",
+                }))
+            })
+            .into_any_element()
+    }
+
+    fn section(&self, title: impl Into<SharedString>) -> gpui::Div {
+        div().flex().flex_col().gap_1().child(
+            div()
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_size(px(13.))
+                .child(title.into()),
+        )
+    }
+
+    /// The side panel of web/index.html: Needs You, Selection, Activity.
+    fn render_aside(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        // One answer field for each open question.
+        let open: HashSet<String> = self
+            .console
+            .needs
+            .iter()
+            .filter(|n| n.kind == NeedKind::Question)
+            .map(|n| n.nid.clone())
+            .collect();
+        self.answers.retain(|nid, _| open.contains(nid));
+        for nid in &open {
+            if !self.answers.contains_key(nid) {
+                let input = cx.new(|cx| TextInput::new("Your answer", cx));
+                let n = nid.clone();
+                cx.subscribe(&input, move |this, input, ev: &InputEvent, cx| match ev {
+                    InputEvent::Submit => this.answer(&n, input.read(cx).text()),
+                })
+                .detach();
+                self.answers.insert(nid.clone(), input);
+            }
+        }
+        let t = &self.theme;
+        let c = &self.console;
+        let list = c.needs_sorted();
+        let mut needs_sec = self.section(if list.is_empty() {
+            "Needs You".to_string()
+        } else {
+            format!("Needs You {}", list.len())
+        });
+        if list.is_empty() {
+            needs_sec = needs_sec.child(
+                div()
+                    .text_color(t.muted)
+                    .text_size(px(12.))
+                    .child("Nothing waits on you."),
+            );
+        }
+        for n in list {
+            let who = c
+                .workers
+                .get(&n.id)
+                .map(|w| w.name.clone())
+                .unwrap_or(n.id.clone());
+            let soft = n.kind == NeedKind::Waiting;
+            let (nid, wid) = (n.nid.clone(), n.id.clone());
+            let btn = |id: String, label: &'static str, color: Hsla| {
+                div()
+                    .id(SharedString::from(id))
+                    .px_2()
+                    .border_1()
+                    .border_color(color)
+                    .text_color(color)
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .child(label)
+            };
+            let open_btn = {
+                let wid = wid.clone();
+                btn(format!("open-{nid}"), "Open", t.ink).on_click(
+                    cx.listener(move |this, _, window, cx| this.open_focus(&wid, window, cx)),
+                )
+            };
+            let acts =
+                match n.kind {
+                    NeedKind::Guard => {
+                        let (a, d) = (nid.clone(), nid.clone());
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(btn(format!("allow-{nid}"), "Allow", t.ok).on_click(
+                                cx.listener(move |this, _, _, _| {
+                                    let (p, b) = needs::need_action(&a, NeedAction::Allow);
+                                    this.post(p, b);
+                                }),
+                            ))
+                            .child(btn(format!("deny-{nid}"), "Deny", t.warn).on_click(
+                                cx.listener(move |this, _, _, _| {
+                                    let (p, b) = needs::need_action(&d, NeedAction::Deny);
+                                    this.post(p, b);
+                                }),
+                            ))
+                            .child(open_btn)
+                    }
+                    NeedKind::Question => {
+                        let input = self.answers.get(&nid).cloned();
+                        let a = nid.clone();
+                        div()
+                            .flex()
+                            .gap_1()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .border_1()
+                                    .border_color(t.line)
+                                    .rounded(px(5.))
+                                    .bg(t.bg)
+                                    .children(input),
+                            )
+                            .child(btn(format!("answer-{nid}"), "Answer", t.ok).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    let text = this
+                                        .answers
+                                        .get(&a)
+                                        .map(|i| i.read(cx).text())
+                                        .unwrap_or_default();
+                                    this.answer(&a, text);
+                                }),
+                            ))
+                    }
+                    _ => div().flex().child(open_btn),
+                };
+            needs_sec = needs_sec.child(
+                div()
+                    .p_2()
+                    .mb_1()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if soft { t.line } else { t.warn })
+                    .bg(t.panel)
+                    .text_size(px(12.))
+                    .child(div().font_weight(gpui::FontWeight::BOLD).child(format!(
+                        "{} {} {}",
+                        if soft { "◌" } else { "⚠" },
+                        who,
+                        needs::label(n.kind)
+                    )))
+                    .child(div().child(n.text.clone()))
+                    .child(div().mt_1().child(acts)),
+            );
+        }
+        let names: Vec<String> = self
+            .sel
+            .iter()
+            .filter_map(|id| c.workers.get(id).map(|w| w.name.clone()))
+            .collect();
+        let sel_sec = self.section("Selection").child(
+            div()
+                .text_size(px(12.))
+                .text_color(if names.is_empty() { t.muted } else { t.ink })
+                .child(if names.is_empty() {
+                    "Nothing selected. The command bar talks to the advisor.".to_string()
+                } else {
+                    format!(
+                        "{}. The command bar sends to {}. F focus · Esc clear.",
+                        names.join(", "),
+                        if names.len() > 1 {
+                            format!("these {} sessions", names.len())
+                        } else {
+                            "this session".into()
+                        }
+                    )
+                }),
+        );
+        let feed = self
+            .section("Activity")
+            .children(c.activity.iter().rev().take(200).map(|a| {
+                div()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(t.line)
+                    .text_size(px(12.))
+                    .child(format!("{}  {}", hhmm(a.at), a.text))
+            }));
+        div()
+            .id("aside")
+            .w(px(ASIDE_W))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_3()
+            .bg(t.panel)
+            .border_l_1()
+            .border_color(t.line)
+            .overflow_y_scroll()
+            .child(needs_sec)
+            .child(sel_sec)
+            .child(feed)
+            .into_any_element()
+    }
+
+    fn answer(&mut self, nid: &str, text: String) {
+        if needs::answer_ok(&text) {
+            let (p, b) = needs::need_action(nid, NeedAction::Answer(text));
+            self.post(p, b);
+        }
+    }
+
+    /// The command bar of web/index.html `#cmdForm`.
+    fn render_cmd(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let t = &self.theme;
+        let names: Vec<String> = self
+            .sel
+            .iter()
+            .filter_map(|id| self.console.workers.get(id).map(|w| w.name.clone()))
+            .collect();
+        let label = sendbox::target_label(&self.cmd.read(cx).text(), &names);
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(CMD_H))
+            .px_3()
+            .bg(t.panel)
+            .border_t_1()
+            .border_color(t.line)
+            .child(div().text_color(t.accent).text_size(px(13.)).child(label))
+            .child(
+                div()
+                    .flex_1()
+                    .border_1()
+                    .border_color(t.line)
+                    .rounded(px(6.))
+                    .bg(t.bg)
+                    .child(self.cmd.clone()),
+            )
+            .child(
+                self.button("send", "Send", false)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let text = this.cmd.read(cx).text();
+                        let sel: Vec<String> = this.sel.iter().cloned().collect();
+                        if let Some(body) = sendbox::send_body(&text, &sel) {
+                            this.post("/api/send".into(), body);
+                            this.cmd.update(cx, |i, cx| i.clear(cx));
+                        }
+                    })),
+            )
+            .into_any_element()
     }
 
     fn render_top(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -983,6 +1285,19 @@ impl ConsoleApp {
                         .child(format!("Needs You {needs}")),
                 )
             })
+            .child({
+                let url = sendbox::browser_url(&self.ep);
+                div()
+                    .id("browser")
+                    .px_2()
+                    .py_1()
+                    .border_1()
+                    .border_color(t.line)
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .child("Open in Browser")
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            })
             .child(
                 div()
                     .id("fit")
@@ -1014,7 +1329,10 @@ impl Render for ConsoleApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::debug_render("canvas");
         let vs = window.viewport_size();
-        self.viewport = (f32::from(vs.width), f32::from(vs.height) - TOP_H);
+        self.viewport = (
+            f32::from(vs.width) - ASIDE_W,
+            f32::from(vs.height) - TOP_H - CMD_H,
+        );
         self.cell_w = cell_width(TILE_FONT, window);
         if !self.fitted && !self.console.workers.is_empty() {
             self.fitted = true;
@@ -1035,31 +1353,54 @@ impl Render for ConsoleApp {
             .text_color(t.ink)
             .font_family(".SystemUIFont")
             .child(top);
-        if let Some(f) = self.focus.clone() {
+        let main: gpui::AnyElement = if let Some(f) = self.focus.clone() {
             let id = f.read(cx).id.clone();
-            return root.child(self.render_focus(&id, f, cx));
-        }
-        let workers: Vec<Worker> = self.console.workers.values().cloned().collect();
-        let boxes: Vec<_> = workers.iter().map(|w| self.render_box(w, cx)).collect();
-        let empty = workers.is_empty();
+            self.render_focus(&id, f, cx)
+        } else {
+            self.render_canvas(cx)
+        };
+        let aside = self.render_aside(window, cx);
+        let cmdbar = self.render_cmd(cx);
         root.child(
             div()
-                .id("canvas")
-                .relative()
                 .flex_1()
-                .overflow_hidden()
-                .bg(t.bg)
-                .on_mouse_down(MouseButton::Left, cx.listener(Self::on_bg_down))
-                .on_mouse_move(cx.listener(Self::on_move))
-                .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
-                .on_scroll(cx.listener(Self::on_wheel))
-                .children(boxes)
-                .when(empty, |d| {
-                    d.child(div().p_4().text_color(t.muted).child(match self.conn {
-                        ConnState::Up => "No workers yet.",
-                        ConnState::Reconnecting => "Connecting to the console…",
-                    }))
-                }),
+                .min_h_0()
+                .flex()
+                .child(div().flex_1().min_w_0().flex().flex_col().child(main))
+                .child(aside),
         )
+        .child(cmdbar)
     }
+}
+
+/// "HH:MM" of a time in ms since 1970, in local time (web `hhmm`).
+fn hhmm(at: f64) -> String {
+    let secs = (at / 1000.) as i64;
+    let off = local_offset_secs();
+    let t = secs + off;
+    let (h, m) = ((t / 3600).rem_euclid(24), (t / 60).rem_euclid(60));
+    format!("{h:02}:{m:02}")
+}
+
+/// The offset of local time from UTC, read once from `date +%z`. 0 when unknown.
+fn local_offset_secs() -> i64 {
+    static OFF: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| {
+        std::process::Command::new("date")
+            .arg("+%z")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|z| {
+                let z = z.trim();
+                let sign = if z.starts_with('-') { -1 } else { 1 };
+                let d = z.trim_start_matches(['+', '-']);
+                let (h, m) = (
+                    d.get(0..2)?.parse::<i64>().ok()?,
+                    d.get(2..4)?.parse::<i64>().ok()?,
+                );
+                Some(sign * (h * 3600 + m * 60))
+            })
+            .unwrap_or(0)
+    })
 }

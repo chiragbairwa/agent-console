@@ -15,6 +15,7 @@ ac-term = { path = "../ac-term" }
 ac-client = { path = "../ac-client" }
 async-channel.workspace = true
 serde_json.workspace = true
+unicode-segmentation.workspace = true
 
 [lib]
 name = "ac_ui"
