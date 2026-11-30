@@ -25,6 +25,9 @@ pub struct Rgb {
 /// One visible cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
+    /// The grid column. A wide character takes two columns, so after one the
+    /// index in `cells()` and the column differ.
+    pub col: u16,
     pub ch: char,
     pub fg: Rgb,
     pub bg: Rgb,
@@ -140,6 +143,7 @@ impl TermGrid {
                 std::mem::swap(&mut fg, &mut bg);
             }
             Some(Cell {
+                col: c as u16,
                 ch: cell.c,
                 fg,
                 bg,
@@ -177,6 +181,13 @@ impl TermGrid {
     pub fn cursor(&self) -> (u16, u16) {
         let p = self.term.grid().cursor.point;
         (p.column.0 as u16, p.line.0.max(0) as u16)
+    }
+
+    /// False when the app hid the cursor (DECTCEM, `ESC [ ? 25 l`).
+    pub fn cursor_visible(&self) -> bool {
+        self.term
+            .mode()
+            .contains(alacritty_terminal::term::TermMode::SHOW_CURSOR)
     }
 
     pub fn history_len(&self) -> usize {

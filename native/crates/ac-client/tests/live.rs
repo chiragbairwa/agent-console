@@ -39,9 +39,34 @@ impl Server {
             ),
         )
         .unwrap();
+        // A stub `claude`: the advisor never starts the real one (no tokens, no
+        // session files). HOME is the temp dir, so the server does not put the
+        // real ~/.local/bin before the stub.
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let stub = bin.join("claude");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\ntouch '{}'\nexec sleep 3600\n",
+                dir.join("stub-ran").display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
         let child = Proc::new("bun")
             .args(["src/cli.ts", "serve", "--no-open"])
             .current_dir(repo_root())
+            .env("HOME", dir)
+            // With an empty HOME, zsh would start its new-user wizard in the PATH probe.
+            .env("SHELL", "/bin/sh")
+            .env("PATH", path)
             .env("AC_CONFIG_DIR", dir)
             .env("AC_PORT", port.to_string())
             // A private tmux server: the test never touches the real sessions.
@@ -84,6 +109,16 @@ impl Drop for Server {
             .args(["-L", &socket(&self.dir), "kill-server"])
             .stderr(Stdio::null())
             .status();
+        let _ = std::fs::remove_dir_all(&self.dir);
+        // tmux leaves the socket file of the stopped server.
+        let _ = Proc::new("sh")
+            .args([
+                "-c",
+                r#"rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$1""#,
+                "sh",
+                &socket(&self.dir),
+            ])
+            .status();
     }
 }
 
@@ -92,11 +127,15 @@ fn next(
     within: Duration,
     f: impl Fn(&ClientEvent) -> bool,
 ) -> bool {
+    // Never blocks past the deadline.
     let t = Instant::now();
     while t.elapsed() < within {
-        match rx.recv_blocking() {
+        match rx.try_recv() {
             Ok(e) if f(&e) => return true,
             Ok(_) => {}
+            Err(async_channel::TryRecvError::Empty) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             Err(_) => return false,
         }
     }
@@ -120,10 +159,19 @@ fn live_snapshot_first() {
         e,
         ClientEvent::Connection(ConnState::Up)
     )));
-    assert!(matches!(
-        rx.recv_blocking().unwrap(),
+    assert!(next(&rx, Duration::from_secs(5), |e| matches!(
+        e,
         ClientEvent::State(StateEvent::Snapshot(_))
-    ));
+    )));
+    // The advisor ran the stub, not the real claude.
+    let t = Instant::now();
+    while !srv.dir.join("stub-ran").exists() && t.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        srv.dir.join("stub-ran").exists(),
+        "the advisor did not run the stub claude"
+    );
 }
 
 #[test]

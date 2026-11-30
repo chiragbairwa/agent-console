@@ -60,9 +60,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libxkbcommon-x11-dev libx11-xcb-dev libvulkan-dev \
             libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev libasound2-dev
-      - run: rustup show active-toolchain
-      - run: cargo test --workspace
-      - run: cargo build -p ac-ui --release
+      # Install the toolchain that native/rust-toolchain.toml pins.
+      - run: rustup toolchain install
+      - run: cargo test --workspace --locked
+      - run: cargo build -p ac-ui --release --locked
       - name: Package
         run: |
           set -euo pipefail

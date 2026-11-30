@@ -54,3 +54,22 @@ fn resize_keeps_text() {
     g.resize(40, 10);
     assert_eq!(g.row_text(0), "abc");
 }
+
+#[test]
+fn cells_carry_grid_column_after_wide_char() {
+    let mut g = TermGrid::new(10, 2, 10);
+    g.feed("漢ab".as_bytes());
+    let cols: Vec<(char, u16)> = g.cells(0).take(3).map(|c| (c.ch, c.col)).collect();
+    assert_eq!(cols, vec![('漢', 0), ('a', 2), ('b', 3)]);
+    assert_eq!(g.cursor(), (4, 0));
+}
+
+#[test]
+fn hidden_cursor_is_reported() {
+    let mut g = TermGrid::new(10, 2, 10);
+    assert!(g.cursor_visible());
+    g.feed(b"\x1b[?25l");
+    assert!(!g.cursor_visible());
+    g.feed(b"\x1b[?25h");
+    assert!(g.cursor_visible());
+}
