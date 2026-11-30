@@ -364,7 +364,7 @@ pub async fn add_remote_worktree(
     repo: &str,
     branch: &str,
     base: Option<&str>,
-    slug: &dyn Fn(&str) -> String,
+    slug: &(dyn Fn(&str) -> String + Sync),
     existing: bool,
 ) -> Result<String> {
     if branch.is_empty() || branch.starts_with('-') || base.is_some_and(|b| b.starts_with('-')) {
