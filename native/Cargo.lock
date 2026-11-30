@@ -9,6 +9,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "futures-util",
+ "indexmap",
  "reqwest",
  "serde",
  "serde_json",

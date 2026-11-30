@@ -3,6 +3,7 @@
 //! This crate has no GPU and no window. It builds and tests on any machine.
 
 pub mod config;
+pub mod model;
 pub mod rest;
 pub mod runtime;
 pub mod types;
