@@ -88,10 +88,18 @@ The desktop app needs the `agent-console` command. Thus install both.
    chmod 755 ~/.local/bin/agent-console
    ```
 
-6. Your repositories can be in Desktop, Documents or Downloads. Then give the app access to these folders. Open System Settings → Privacy & Security → **Full Disk Access**. Click **+**, choose **/Applications/Agent Console.app** and turn it on. You do not need this step for repositories in other folders, for example `~/code`.
+6. Give the app **Full Disk Access**. Do this step before the first start:
+   1. Open **System Settings** → **Privacy & Security** → **Full Disk Access**.
+   2. Click **+** and choose **/Applications/Agent Console.app**.
+   3. Turn on the switch next to **Agent Console**.
+   4. If Agent Console is open, quit it and open it again.
+
+   macOS protects Desktop, Documents, Downloads and other folders. Without Full Disk Access, the sessions, the folder chooser and the **Files** viewer cannot read these folders. A session then stops with "macOS blocks access to …".
 7. Open **Agent Console** from Applications.
 
 **Intel Mac:** there is no `.dmg` for Intel. Use `agent-console-darwin-x64.tar.gz` in step 5, then run `agent-console` in a terminal. The console opens in your browser.
+
+**The command in a terminal:** when you start `agent-console` from Terminal or iTerm, the console uses the permissions of that terminal app. Then also give **Full Disk Access** to the terminal app, as in step 6.
 
 ### Windows
 
