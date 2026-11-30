@@ -25,6 +25,15 @@ pub fn mono_font() -> Font {
     font(family)
 }
 
+/// How the view gets its size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    /// Fill the window below a header of this height, and resize the PTY (focus mode).
+    Window { top: f32 },
+    /// A canvas tile: the owner sets the grid size and the zoom (`set_tile`).
+    Tile,
+}
+
 pub struct TermView {
     pub id: String,
     grid: TermGrid,
@@ -33,6 +42,9 @@ pub struct TermView {
     focus: FocusHandle,
     /// The size in cells that the server knows.
     sent: (u16, u16),
+    fit: Fit,
+    /// The canvas zoom of a tile. 1 in focus mode.
+    scale: f32,
 }
 
 impl TermView {
@@ -51,7 +63,49 @@ impl TermView {
             tx,
             focus: cx.focus_handle(),
             sent,
+            fit: Fit::Window { top: 0. },
+            scale: 1.,
         }
+    }
+
+    pub fn with_fit(mut self, fit: Fit) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    /// Tile: the canvas zoom and the grid size. `send` = tell the PTY. Only a
+    /// box with a saved size does that, as in the web UI.
+    pub fn set_tile(&mut self, scale: f32, cols: u16, rows: u16, send: bool) {
+        self.scale = scale;
+        if (cols, rows) != (self.grid.cols(), self.grid.rows()) {
+            self.grid.resize(cols, rows);
+        }
+        if send && (cols, rows) != self.sent {
+            self.sent = (cols, rows);
+            let _ = self.tx.try_send(Command::Resize {
+                id: self.id.clone(),
+                cols,
+                rows,
+            });
+        }
+    }
+
+    /// True when `set_tile` with these values would change something. Updating an
+    /// entity during a render makes GPUI draw another frame, so call `set_tile` only then.
+    pub fn tile_differs(&self, scale: f32, cols: u16, rows: u16, send: bool) -> bool {
+        self.scale != scale
+            || (cols, rows) != (self.grid.cols(), self.grid.rows())
+            || (send && (cols, rows) != self.sent)
+    }
+
+    /// A new socket: start from an empty screen. The server sends a fresh screen.
+    pub fn reset(&mut self) {
+        self.grid = TermGrid::new(self.grid.cols(), self.grid.rows(), self.grid.scrollback());
+        self.sent = (0, 0);
+    }
+
+    pub fn grid_size(&self) -> (u16, u16) {
+        (self.grid.cols(), self.grid.rows())
     }
 
     /// Feed bytes from the server. Asks for a frame only when a row changed.
@@ -63,25 +117,16 @@ impl TermView {
         }
     }
 
-    fn line_height(&self) -> f32 {
-        (self.font_size * 1.25).round()
-    }
-
-    fn cell_width(&self, window: &Window) -> f32 {
-        let ts = window.text_system();
-        let id = ts.resolve_font(&mono_font());
-        ts.ch_width(id, px(self.font_size))
-            .map(f32::from)
-            .unwrap_or(self.font_size * 0.6)
-    }
-
-    /// Resize the grid and the PTY when the view size in cells changed.
-    fn fit(&mut self, window: &Window) {
+    /// Focus mode: resize the grid and the PTY when the size in cells changed.
+    fn fit_window(&mut self, window: &Window) {
+        let Fit::Window { top } = self.fit else {
+            return;
+        };
         let size = window.viewport_size();
-        let cols = (f32::from(size.width) / self.cell_width(window))
+        let cols = ((f32::from(size.width) - 8.) / cell_width(self.font_size, window))
             .floor()
             .max(2.0) as u16;
-        let rows = (f32::from(size.height) / self.line_height())
+        let rows = ((f32::from(size.height) - top - 8.) / line_height(self.font_size))
             .floor()
             .max(1.0) as u16;
         if (cols, rows) != self.sent {
@@ -93,6 +138,21 @@ impl TermView {
                 rows,
             });
         }
+    }
+
+    /// Give the current size to the PTY again (for example when focus mode closes).
+    pub fn resend_size(&mut self) {
+        let (cols, rows) = self.grid_size();
+        self.sent = (cols, rows);
+        let _ = self.tx.try_send(Command::Resize {
+            id: self.id.clone(),
+            cols,
+            rows,
+        });
+    }
+
+    pub fn focus_handle_ref(&self) -> &FocusHandle {
+        &self.focus
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -107,6 +167,20 @@ impl TermView {
             cx.stop_propagation();
         }
     }
+}
+
+/// The line height of a terminal font size.
+pub fn line_height(font_size: f32) -> f32 {
+    (font_size * 1.2).round().max(1.)
+}
+
+/// The cell width of the monospace font at a font size.
+pub fn cell_width(font_size: f32, window: &Window) -> f32 {
+    let ts = window.text_system();
+    let id = ts.resolve_font(&mono_font());
+    ts.ch_width(id, px(font_size))
+        .map(f32::from)
+        .unwrap_or(font_size * 0.6)
 }
 
 impl Focusable for TermView {
@@ -173,9 +247,11 @@ pub fn row_runs(
 
 impl Render for TermView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.fit(window);
+        crate::debug_render("term");
+        self.fit_window(window);
         let base = mono_font();
-        let lh: Pixels = px(self.line_height());
+        let size = self.font_size * self.scale;
+        let lh: Pixels = px(line_height(self.font_size) * self.scale);
         let (ccol, crow) = self.grid.cursor();
         let rows = (0..self.grid.rows()).map(|r| {
             let cursor = (r == crow && self.grid.cursor_visible()).then_some(ccol);
@@ -189,11 +265,16 @@ impl Render for TermView {
             .id("term")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.focus.focus(window, cx)),
+            )
             .size_full()
             .overflow_hidden()
+            .p(px(4. * self.scale))
             .bg(hsla(ac_term::DEFAULT_BG))
             .font(base.clone())
-            .text_size(px(self.font_size))
+            .text_size(px(size))
             .line_height(lh)
             .children(rows)
     }

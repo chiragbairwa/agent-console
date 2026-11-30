@@ -1,14 +1,11 @@
-//! The native Agent Console app (GPUI). Phase 0 spike: `--worker <id>` shows
-//! one live worker terminal from the running console server.
+//! The native Agent Console app (GPUI).
+//!
+//! `agent-console-desktop` shows the canvas of the running console.
+//! `agent-console-desktop --worker <id>` opens that worker in focus mode.
 
-use ac_client::{ClientEvent, Command, Endpoint, start};
-use ac_term::TermGrid;
-use ac_ui::term_view::TermView;
+use ac_client::{Endpoint, start};
+use ac_ui::canvas::ConsoleApp;
 use gpui::{App, Bounds, Focusable, WindowBounds, WindowOptions, point, prelude::*, px, size};
-
-/// Scrollback and font size of the focus terminal (plan: Global Constraints).
-const FOCUS_SCROLLBACK: usize = 5000;
-const FOCUS_FONT: f32 = 14.;
 
 fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -18,14 +15,8 @@ fn arg(name: &str) -> Option<String> {
 }
 
 fn main() {
-    let worker = arg("--worker").unwrap_or_else(|| "advisor".into());
+    let worker = arg("--worker");
     let (tx, rx) = start(Endpoint::from_env_and_config());
-    let (cols, rows) = (120u16, 40u16);
-    let _ = tx.try_send(Command::SubscribeTerm {
-        id: worker.clone(),
-        cols,
-        rows,
-    });
 
     gpui_platform::application().run(move |cx: &mut App| {
         // The default frame from the plan: x 80, y 60, 1400 x 900.
@@ -35,40 +26,31 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(gpui::TitlebarOptions {
-                        title: Some(format!("Agent Console — {worker}").into()),
+                        title: Some("Agent Console".into()),
                         ..Default::default()
                     }),
                     ..Default::default()
                 },
                 |window, cx| {
-                    let view = cx.new(|cx| {
-                        TermView::new(
-                            worker.clone(),
-                            TermGrid::new(cols, rows, FOCUS_SCROLLBACK),
-                            FOCUS_FONT,
-                            tx.clone(),
-                            cx,
-                        )
-                    });
-                    view.focus_handle(cx).focus(window, cx);
-                    view
+                    let app = cx.new(|cx| ConsoleApp::new(tx.clone(), cx));
+                    app.focus_handle(cx).focus(window, cx);
+                    app
                 },
             )
             .expect("open the window");
-        let view = window
+        let app = window
             .update(cx, |_, _, cx| cx.entity())
             .expect("the root view");
+        let mut pending_focus = worker;
         cx.spawn(async move |cx| {
             while let Ok(ev) = rx.recv().await {
-                match ev {
-                    ClientEvent::Term { id, bytes } if id == worker => {
-                        view.update(cx, |v, cx| v.feed(&bytes, cx));
-                    }
-                    ClientEvent::TermClosed { id } if id == worker => {
-                        eprintln!("terminal of {id} closed");
-                    }
-                    ClientEvent::Connection(s) => eprintln!("console connection: {s:?}"),
-                    _ => {}
+                let snapshot = matches!(
+                    ev,
+                    ac_client::ClientEvent::State(ac_client::StateEvent::Snapshot(_))
+                );
+                app.update(cx, |a, cx| a.on_event(ev, cx));
+                if snapshot && let Some(id) = pending_focus.take() {
+                    let _ = window.update(cx, |a, window, cx| a.open_focus(&id, window, cx));
                 }
             }
         })

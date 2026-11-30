@@ -1,0 +1,848 @@
+//! `ConsoleApp`: the main window. A top bar, then the canvas with one box for
+//! each worker. The same rules as `web/app.ts` and `web/canvas.ts`:
+//! drag a title bar to move a box, drag the grip to resize it, drag the
+//! background to pan, the wheel zooms at the pointer (Ctrl + wheel over a
+//! terminal), double-click a title bar to open focus mode.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use ac_client::model::{Changed, Console};
+use ac_client::{ClientEvent, Command, ConnState, Worker};
+use ac_term::TermGrid;
+use async_channel::Sender;
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, SharedString, Window,
+    div, prelude::*, px,
+};
+
+use crate::camera::{Box2, Camera, Pt};
+use crate::term_view::{Fit, TermView, cell_width, line_height};
+use crate::theme::{self, Theme};
+use crate::tiles::Visibility;
+
+/// The terminal size of a box with no saved size (`BASE` in web/term.ts).
+pub const BASE: (u16, u16) = (120, 36);
+/// The font size of a tile terminal.
+pub const TILE_FONT: f32 = 8.;
+pub const TILE_SCROLLBACK: usize = 100;
+/// The title bar height of a box, in world pixels.
+pub const HEAD_H: f32 = 30.;
+/// The margin around the tile terminal, in world pixels.
+pub const TILE_MARGIN: f32 = 8.;
+/// The top bar height, in screen pixels.
+pub const TOP_H: f32 = 40.;
+
+/// The world size of a box with no saved size: the BASE terminal at the tile font.
+pub fn default_box(cell_w: f32) -> (f32, f32) {
+    let w = BASE.0 as f32 * cell_w + TILE_MARGIN * 2. + 8.;
+    let h = HEAD_H + BASE.1 as f32 * line_height(TILE_FONT) + TILE_MARGIN + 8.;
+    (w.round(), h.round())
+}
+
+/// The terminal size that fits a box of world size `w` x `h`.
+pub fn tile_grid(w: f32, h: f32, cell_w: f32) -> (u16, u16) {
+    let cols = ((w - TILE_MARGIN * 2. - 8.) / cell_w).floor().max(10.) as u16;
+    let rows = ((h - HEAD_H - TILE_MARGIN - 8.) / line_height(TILE_FONT))
+        .floor()
+        .max(3.) as u16;
+    (cols, rows)
+}
+
+enum Drag {
+    Move {
+        id: String,
+        start: Pt,
+        orig: Pt,
+        moved: bool,
+    },
+    Resize {
+        id: String,
+        start: Pt,
+        orig: (f32, f32),
+        moved: bool,
+    },
+    Pan {
+        start: Pt,
+        orig: Camera,
+    },
+}
+
+pub struct ConsoleApp {
+    pub console: Console,
+    cam: Camera,
+    conn: ConnState,
+    tx: Sender<Command>,
+    tiles: HashMap<String, Entity<TermView>>,
+    vis: Visibility,
+    drag: Option<Drag>,
+    /// Local box rects while a drag runs (the server confirms later).
+    local: HashMap<String, Box2>,
+    pub sel: HashSet<String>,
+    /// The worker in focus mode.
+    focus: Option<Entity<TermView>>,
+    viewport: (f32, f32),
+    cell_w: f32,
+    fitted: bool,
+    theme: Theme,
+    handle: FocusHandle,
+    pub last_error: Option<String>,
+}
+
+fn pt(p: Point<Pixels>) -> Pt {
+    Pt {
+        x: f32::from(p.x),
+        y: f32::from(p.y),
+    }
+}
+
+impl ConsoleApp {
+    pub fn new(tx: Sender<Command>, cx: &mut Context<Self>) -> Self {
+        // A tick each second: tiles that left the screen unsubscribe after 2 s.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            console: Console::default(),
+            cam: Camera::default(),
+            conn: ConnState::Reconnecting,
+            tx,
+            tiles: HashMap::new(),
+            vis: Visibility::default(),
+            drag: None,
+            local: HashMap::new(),
+            sel: HashSet::new(),
+            focus: None,
+            viewport: (1400., 900.),
+            cell_w: TILE_FONT * 0.6,
+            fitted: false,
+            theme: theme::dark(),
+            handle: cx.focus_handle(),
+            last_error: None,
+        }
+    }
+
+    /// One event from the client thread.
+    pub fn on_event(&mut self, ev: ClientEvent, cx: &mut Context<Self>) {
+        match ev {
+            ClientEvent::State(e) => match self.console.apply(e) {
+                Changed::All => {
+                    // A snapshot follows a (re)connect: every terminal socket is new.
+                    self.vis.reset();
+                    for t in self.tiles.values() {
+                        t.update(cx, |t, _| t.reset());
+                    }
+                    let ids: HashSet<String> = self.console.workers.keys().cloned().collect();
+                    self.tiles.retain(|id, _| ids.contains(id));
+                    if let Some(f) = &self.focus {
+                        let id = f.read(cx).id.clone();
+                        if ids.contains(&id) {
+                            f.update(cx, |f, _| f.reset());
+                            self.subscribe_focus(&id, cx);
+                        } else {
+                            self.focus = None;
+                        }
+                    }
+                    cx.notify();
+                }
+                Changed::Removed(id) => {
+                    if self.vis.remove(&id) {
+                        let _ = self
+                            .tx
+                            .try_send(Command::UnsubscribeTerm { id: id.clone() });
+                    }
+                    self.tiles.remove(&id);
+                    self.sel.remove(&id);
+                    if self.focus.as_ref().is_some_and(|f| f.read(cx).id == id) {
+                        self.focus = None;
+                    }
+                    cx.notify();
+                }
+                _ => cx.notify(),
+            },
+            ClientEvent::Term { id, bytes } => {
+                crate::debug_render("term-bytes");
+                if let Some(f) = &self.focus
+                    && f.read(cx).id == id
+                {
+                    f.update(cx, |v, cx| v.feed(&bytes, cx));
+                } else if let Some(t) = self.tiles.get(&id) {
+                    t.update(cx, |v, cx| v.feed(&bytes, cx));
+                }
+            }
+            ClientEvent::TermClosed { id } => {
+                crate::debug_render("term-closed");
+                // The server ended the socket (for example the tmux session is gone).
+                // Try again after 2 s, as the web UI does.
+                self.vis.closed(&id, Instant::now());
+                cx.notify();
+            }
+            ClientEvent::Connection(s) => {
+                self.conn = s;
+                cx.notify();
+            }
+            ClientEvent::PostFailed { path, error } => {
+                self.last_error = Some(format!("{path}: {error}"));
+                cx.notify();
+            }
+        }
+    }
+
+    fn rect(&self, w: &Worker) -> Box2 {
+        if let Some(b) = self.local.get(&w.id) {
+            return *b;
+        }
+        let (dw, dh) = default_box(self.cell_w);
+        Box2 {
+            x: w.x as f32,
+            y: w.y as f32,
+            w: w.w.map(|v| v as f32).unwrap_or(dw),
+            h: w.h.map(|v| v as f32).unwrap_or(dh),
+        }
+    }
+
+    fn boxes(&self) -> Vec<(String, Box2)> {
+        self.console
+            .workers
+            .values()
+            .map(|w| (w.id.clone(), self.rect(w)))
+            .collect()
+    }
+
+    pub fn fit_all(&mut self, cx: &mut Context<Self>) {
+        let b: Vec<Box2> = self.boxes().into_iter().map(|(_, b)| b).collect();
+        self.cam = Camera::fit(&b, self.viewport.0, self.viewport.1);
+        cx.notify();
+    }
+
+    fn post(&self, path: String, body: serde_json::Value) {
+        let _ = self.tx.try_send(Command::Post { path, body });
+    }
+
+    // ---------- focus mode ----------
+
+    pub fn open_focus(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.console.workers.contains_key(id) {
+            return;
+        }
+        // The tile socket closes; the focus view owns the PTY size now.
+        if self.vis.remove(id) {
+            let _ = self
+                .tx
+                .try_send(Command::UnsubscribeTerm { id: id.to_string() });
+        }
+        let tx = self.tx.clone();
+        let view = cx.new(|cx| {
+            TermView::new(id.to_string(), TermGrid::new(120, 40, 5000), 14., tx, cx)
+                .with_fit(Fit::Window { top: TOP_H + 36. })
+        });
+        let fh = view.read(cx).focus_handle_ref().clone();
+        fh.focus(window, cx);
+        self.focus = Some(view);
+        self.subscribe_focus(id, cx);
+        cx.notify();
+    }
+
+    fn subscribe_focus(&self, id: &str, _cx: &mut Context<Self>) {
+        let _ = self
+            .tx
+            .try_send(Command::UnsubscribeTerm { id: id.to_string() });
+        let _ = self.tx.try_send(Command::SubscribeTerm {
+            id: id.to_string(),
+            cols: 0,
+            rows: 0,
+        });
+    }
+
+    pub fn close_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(f) = self.focus.take() {
+            let id = f.read(cx).id.clone();
+            let _ = self
+                .tx
+                .try_send(Command::UnsubscribeTerm { id: id.clone() });
+            // The tile subscribes again on the next frame and gives the PTY its size back.
+            if let Some(t) = self.tiles.get(&id) {
+                t.update(cx, |t, _| t.reset());
+            }
+        }
+        self.handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub fn focused_id(&self, cx: &App) -> Option<String> {
+        self.focus.as_ref().map(|f| f.read(cx).id.clone())
+    }
+
+    // ---------- pointer ----------
+
+    fn on_bg_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.drag = Some(Drag::Pan {
+            start: pt(e.position),
+            orig: self.cam,
+        });
+        cx.notify();
+    }
+
+    fn on_move(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = &mut self.drag else { return };
+        if e.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let p = pt(e.position);
+        let z = self.cam.zoom;
+        match d {
+            Drag::Pan { start, orig } => {
+                self.cam.x = orig.x + (p.x - start.x);
+                self.cam.y = orig.y + (p.y - start.y);
+            }
+            Drag::Move {
+                id,
+                start,
+                orig,
+                moved,
+            } => {
+                *moved = true;
+                let mut b = self.local.get(id.as_str()).copied().unwrap_or_else(|| {
+                    let w = &self.console.workers[id.as_str()];
+                    let (dw, dh) = default_box(self.cell_w);
+                    Box2 {
+                        x: w.x as f32,
+                        y: w.y as f32,
+                        w: w.w.map(|v| v as f32).unwrap_or(dw),
+                        h: w.h.map(|v| v as f32).unwrap_or(dh),
+                    }
+                });
+                b.x = orig.x + (p.x - start.x) / z;
+                b.y = orig.y + (p.y - start.y) / z;
+                self.local.insert(id.clone(), b);
+            }
+            Drag::Resize {
+                id,
+                start,
+                orig,
+                moved,
+            } => {
+                *moved = true;
+                let w = &self.console.workers[id.as_str()];
+                let b = Box2 {
+                    x: w.x as f32,
+                    y: w.y as f32,
+                    w: (orig.0 + (p.x - start.x) / z).max(240.),
+                    h: (orig.1 + (p.y - start.y) / z).max(140.),
+                };
+                self.local.insert(id.clone(), b);
+            }
+        }
+        cx.notify();
+    }
+
+    fn on_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match self.drag.take() {
+            Some(Drag::Move {
+                id, moved: true, ..
+            }) => {
+                if let Some(b) = self.local.remove(&id) {
+                    if let Some(w) = self.console.workers.get_mut(&id) {
+                        (w.x, w.y) = (b.x as f64, b.y as f64);
+                    }
+                    self.post(
+                        format!("/api/workers/{id}/move"),
+                        serde_json::json!({ "x": b.x.round(), "y": b.y.round() }),
+                    );
+                }
+            }
+            Some(Drag::Resize {
+                id, moved: true, ..
+            }) => {
+                if let Some(b) = self.local.remove(&id) {
+                    if let Some(w) = self.console.workers.get_mut(&id) {
+                        (w.w, w.h) = (Some(b.w as f64), Some(b.h as f64));
+                    }
+                    self.post(
+                        format!("/api/workers/{id}/resize"),
+                        serde_json::json!({ "w": b.w.round(), "h": b.h.round() }),
+                    );
+                }
+            }
+            _ => {}
+        }
+        self.local.clear();
+        cx.notify();
+    }
+
+    fn on_wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let dy = match e.delta {
+            ScrollDelta::Pixels(p) => f32::from(p.y),
+            ScrollDelta::Lines(l) => l.y,
+        };
+        if dy == 0. {
+            return;
+        }
+        // Up (positive) zooms in, as the web canvas (deltaY < 0).
+        let f = if dy > 0. { 1.1 } else { 1. / 1.1 };
+        let p = pt(e.position);
+        self.cam.zoom_at(
+            Pt {
+                x: p.x,
+                y: p.y - TOP_H,
+            },
+            f,
+        );
+        cx.notify();
+    }
+
+    fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
+        if k.key == "escape" && k.modifiers.shift && self.focus.is_some() {
+            self.close_focus(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.focus.is_some() || k.modifiers.control || k.modifiers.alt || k.modifiers.platform {
+            return;
+        }
+        match k.key.as_str() {
+            "f" => {
+                if self.sel.len() == 1 {
+                    let id = self.sel.iter().next().cloned().unwrap();
+                    self.open_focus(&id, window, cx);
+                } else {
+                    self.fit_all(cx);
+                }
+            }
+            "a" => {
+                self.sel = self
+                    .console
+                    .workers
+                    .values()
+                    .filter(|w| w.role == ac_client::Role::Worker)
+                    .map(|w| w.id.clone())
+                    .collect();
+                cx.notify();
+            }
+            "escape" => {
+                self.sel.clear();
+                cx.notify();
+            }
+            d if d.len() == 1 && ('1'..='9').contains(&d.chars().next().unwrap()) => {
+                let i = d.parse::<usize>().unwrap() - 1;
+                if let Some(id) = self.console.workers.keys().nth(i).cloned() {
+                    self.open_focus(&id, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ---------- tiles ----------
+
+    /// Subscribe the tiles on screen and unsubscribe the ones off screen.
+    fn update_tiles(&mut self, cx: &mut Context<Self>) {
+        let view = self.cam.visible(self.viewport.0, self.viewport.1);
+        let focus_id = self.focused_id(cx);
+        let visible: HashSet<String> = self
+            .console
+            .workers
+            .values()
+            .filter(|w| !w.is_linked() && Some(&w.id) != focus_id.as_ref())
+            .filter(|w| self.rect(w).intersects(&view))
+            .map(|w| w.id.clone())
+            .collect();
+        let (sub, unsub) = self.vis.update(&visible, Instant::now());
+        for id in unsub {
+            let _ = self.tx.try_send(Command::UnsubscribeTerm { id });
+        }
+        for id in sub {
+            crate::debug_render("subscribe");
+            let Some(w) = self.console.workers.get(&id) else {
+                continue;
+            };
+            let sized = w.w.is_some() && w.h.is_some();
+            let r = self.rect(w);
+            let (cols, rows) = if sized {
+                tile_grid(r.w, r.h, self.cell_w)
+            } else {
+                BASE
+            };
+            let tile = self.tiles.entry(id.clone()).or_insert_with(|| {
+                let tx = self.tx.clone();
+                let id = id.clone();
+                cx.new(|cx| {
+                    TermView::new(
+                        id,
+                        TermGrid::new(cols, rows, TILE_SCROLLBACK),
+                        TILE_FONT,
+                        tx,
+                        cx,
+                    )
+                    .with_fit(Fit::Tile)
+                })
+            });
+            tile.update(cx, |t, _| t.reset());
+            let (c, r) = if sized { (cols, rows) } else { (0, 0) };
+            let _ = self.tx.try_send(Command::SubscribeTerm {
+                id,
+                cols: c,
+                rows: r,
+            });
+        }
+    }
+
+    fn render_box(&self, w: &Worker, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = &self.theme;
+        let r = self.rect(w);
+        let z = self.cam.zoom;
+        let s = self.cam.world_to_screen(Pt { x: r.x, y: r.y });
+        let sized = w.w.is_some() && w.h.is_some();
+        let id = w.id.clone();
+        let border: Hsla = match w.role {
+            ac_client::Role::Advisor | ac_client::Role::Reviewer => t.accent,
+            _ => t.line,
+        };
+        let mut head = div()
+            .id(SharedString::from(format!("hd-{id}")))
+            .flex()
+            .items_center()
+            .gap(px(6. * z))
+            .h(px(HEAD_H * z))
+            .px(px(10. * z))
+            .text_size(px(13. * z))
+            .cursor_grab()
+            .child(
+                div()
+                    .size(px(9. * z))
+                    .rounded_full()
+                    .bg(theme::status_color(t, w.status)),
+            )
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(w.name.clone()),
+            )
+            .child(
+                div()
+                    .text_color(t.muted)
+                    .text_size(px(11. * z))
+                    .child(w.agent.clone().unwrap_or_default()),
+            );
+        if let Some(h) = w.host.as_ref().filter(|h| h.as_str() != "local") {
+            head = head.child(
+                div()
+                    .px(px(5. * z))
+                    .rounded(px(4. * z))
+                    .bg(t.grid)
+                    .text_size(px(11. * z))
+                    .child(h.clone()),
+            );
+        }
+        let q = self.console.queued.get(&w.id).copied().unwrap_or(0);
+        if q > 0 {
+            head = head.child(
+                div()
+                    .px(px(6. * z))
+                    .rounded_full()
+                    .bg(t.grid)
+                    .text_color(t.accent)
+                    .text_size(px(11. * z))
+                    .child(format!("{q} queued")),
+            );
+        }
+        if self.console.needs_of(&w.id) > 0 {
+            head = head.child(
+                div()
+                    .px(px(6. * z))
+                    .rounded_full()
+                    .bg(t.warn)
+                    .text_color(gpui::white())
+                    .text_size(px(11. * z))
+                    .child("⚠"),
+            );
+        }
+        let id_down = id.clone();
+        let head = head.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                if e.click_count >= 2 {
+                    this.drag = None;
+                    this.open_focus(&id_down, window, cx);
+                    return;
+                }
+                if (e.modifiers.shift || e.modifiers.control || e.modifiers.platform)
+                    && !this.sel.remove(&id_down)
+                {
+                    this.sel.insert(id_down.clone());
+                }
+                let Some(w) = this.console.workers.get(&id_down) else {
+                    return;
+                };
+                this.drag = Some(Drag::Move {
+                    id: id_down.clone(),
+                    start: pt(e.position),
+                    orig: Pt {
+                        x: w.x as f32,
+                        y: w.y as f32,
+                    },
+                    moved: false,
+                });
+                cx.notify();
+            }),
+        );
+        let body = if w.is_linked() {
+            div()
+                .flex_1()
+                .m(px(TILE_MARGIN * z))
+                .p(px(8. * z))
+                .rounded(px(6. * z))
+                .bg(t.grid)
+                .text_size(px(12. * z))
+                .text_color(t.muted)
+                .child("Linked session: runs in its own terminal")
+                .into_any_element()
+        } else if let Some(tile) = self.tiles.get(&w.id) {
+            let cols_rows = if sized {
+                tile_grid(r.w, r.h, self.cell_w)
+            } else {
+                BASE
+            };
+            if tile
+                .read(cx)
+                .tile_differs(z, cols_rows.0, cols_rows.1, sized)
+            {
+                tile.update(cx, |v, _| v.set_tile(z, cols_rows.0, cols_rows.1, sized));
+            }
+            div()
+                .flex_1()
+                .mx(px(TILE_MARGIN * z))
+                .mb(px(TILE_MARGIN * z))
+                .rounded(px(6. * z))
+                .overflow_hidden()
+                .bg(t.term)
+                .child(tile.clone())
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .mx(px(TILE_MARGIN * z))
+                .mb(px(TILE_MARGIN * z))
+                .rounded(px(6. * z))
+                .bg(t.term)
+                .into_any_element()
+        };
+        let id_grip = id.clone();
+        let grip = div()
+            .id(SharedString::from(format!("grip-{id}")))
+            .absolute()
+            .right_0()
+            .bottom_0()
+            .size(px(16. * z))
+            .cursor_nwse_resize()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if e.click_count >= 2 {
+                        this.post(
+                            format!("/api/workers/{id_grip}/resize"),
+                            serde_json::json!({ "reset": true }),
+                        );
+                        return;
+                    }
+                    let Some(w) = this.console.workers.get(&id_grip) else {
+                        return;
+                    };
+                    let r = this.rect(w);
+                    this.drag = Some(Drag::Resize {
+                        id: id_grip.clone(),
+                        start: pt(e.position),
+                        orig: (r.w, r.h),
+                        moved: false,
+                    });
+                }),
+            );
+        let selected = self.sel.contains(&w.id);
+        div()
+            .id(SharedString::from(format!("node-{id}")))
+            .absolute()
+            .left(px(s.x))
+            .top(px(s.y))
+            .w(px(r.w * z))
+            .h(px(r.h * z))
+            .flex()
+            .flex_col()
+            .bg(t.panel)
+            .border(px(if border == t.accent { 2. } else { 1. }))
+            .border_color(if selected { t.accent } else { border })
+            .rounded(px(10. * z))
+            .overflow_hidden()
+            .text_color(t.ink)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(head)
+            .child(body)
+            .child(grip)
+    }
+
+    fn render_top(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = &self.theme;
+        let (dot, label) = match self.conn {
+            ConnState::Up => (t.ok, "● live"),
+            ConnState::Reconnecting => (t.warn, "● offline"),
+        };
+        let ver = self
+            .console
+            .version
+            .clone()
+            .map(|v| format!("v{v}"))
+            .unwrap_or_default();
+        let needs = self.console.needs.len();
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(TOP_H))
+            .px_3()
+            .bg(t.panel)
+            .border_b_1()
+            .border_color(t.line)
+            .text_size(px(13.))
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child("Agent Console"),
+            )
+            .child(div().text_color(t.muted).text_size(px(12.)).child(ver))
+            .child(div().text_color(dot).text_size(px(12.)).child(label))
+            .child(div().flex_1())
+            .when(needs > 0, |d| {
+                d.child(
+                    div()
+                        .px_2()
+                        .rounded_full()
+                        .bg(t.warn)
+                        .text_color(gpui::white())
+                        .child(format!("Needs You {needs}")),
+                )
+            })
+            .child(
+                div()
+                    .id("fit")
+                    .px_2()
+                    .py_1()
+                    .border_1()
+                    .border_color(t.line)
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .child("Fit All")
+                    .on_click(cx.listener(|this, _, _, cx| this.fit_all(cx))),
+            )
+            .child(
+                div()
+                    .text_color(t.muted)
+                    .text_size(px(12.))
+                    .child(format!("{}%", (self.cam.zoom * 100.).round())),
+            )
+    }
+}
+
+impl Focusable for ConsoleApp {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.handle.clone()
+    }
+}
+
+impl Render for ConsoleApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::debug_render("canvas");
+        let vs = window.viewport_size();
+        self.viewport = (f32::from(vs.width), f32::from(vs.height) - TOP_H);
+        self.cell_w = cell_width(TILE_FONT, window);
+        if !self.fitted && !self.console.workers.is_empty() {
+            self.fitted = true;
+            let b: Vec<Box2> = self.boxes().into_iter().map(|(_, b)| b).collect();
+            self.cam = Camera::fit(&b, self.viewport.0, self.viewport.1);
+        }
+        self.update_tiles(cx);
+        let t = &self.theme;
+        let top = self.render_top(cx);
+        let root = div()
+            .key_context("ConsoleApp")
+            .track_focus(&self.handle)
+            .on_key_down(cx.listener(Self::on_key))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(t.bg)
+            .text_color(t.ink)
+            .font_family(".SystemUIFont")
+            .child(top);
+        if let Some(f) = &self.focus {
+            let id = f.read(cx).id.clone();
+            let name = self
+                .console
+                .workers
+                .get(&id)
+                .map(|w| w.name.clone())
+                .unwrap_or(id.clone());
+            let bar = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(36.))
+                .px_3()
+                .bg(t.panel)
+                .border_b_1()
+                .border_color(t.line)
+                .child(
+                    div()
+                        .id("back")
+                        .px_2()
+                        .py_1()
+                        .border_1()
+                        .border_color(t.line)
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .child("← Back to Map")
+                        .on_click(cx.listener(|this, _, window, cx| this.close_focus(window, cx))),
+                )
+                .child(div().font_weight(gpui::FontWeight::BOLD).child(name))
+                .child(
+                    div()
+                        .text_color(t.muted)
+                        .text_size(px(12.))
+                        .child("Shift+Esc"),
+                );
+            return root
+                .child(bar)
+                .child(div().flex_1().bg(t.term).child(f.clone()));
+        }
+        let workers: Vec<Worker> = self.console.workers.values().cloned().collect();
+        let boxes: Vec<_> = workers.iter().map(|w| self.render_box(w, cx)).collect();
+        let empty = workers.is_empty();
+        root.child(
+            div()
+                .id("canvas")
+                .relative()
+                .flex_1()
+                .overflow_hidden()
+                .bg(t.bg)
+                .on_mouse_down(MouseButton::Left, cx.listener(Self::on_bg_down))
+                .on_mouse_move(cx.listener(Self::on_move))
+                .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
+                .on_scroll(cx.listener(Self::on_wheel))
+                .children(boxes)
+                .when(empty, |d| {
+                    d.child(div().p_4().text_color(t.muted).child(match self.conn {
+                        ConnState::Up => "No workers yet.",
+                        ConnState::Reconnecting => "Connecting to the console…",
+                    }))
+                }),
+        )
+    }
+}

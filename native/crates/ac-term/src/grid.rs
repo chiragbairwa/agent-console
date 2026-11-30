@@ -62,6 +62,7 @@ impl Dimensions for Size {
 }
 
 pub struct TermGrid {
+    scrollback: usize,
     term: Term<VoidListener>,
     parser: Processor<StdSyncHandler>,
     /// The row hashes of the last `take_damage` call. `None` = all rows are damaged.
@@ -91,6 +92,7 @@ impl TermGrid {
             ..Config::default()
         };
         Self {
+            scrollback,
             term: Term::new(config, &size, VoidListener),
             parser: Processor::new(),
             seen: None,
@@ -110,6 +112,10 @@ impl TermGrid {
         };
         self.term.resize(size);
         self.seen = None;
+    }
+
+    pub fn scrollback(&self) -> usize {
+        self.scrollback
     }
 
     pub fn cols(&self) -> u16 {
