@@ -113,3 +113,15 @@ fn xterm_mod(k: &Keystroke) -> u8 {
     let m = &k.modifiers;
     1 + m.shift as u8 + 2 * m.alt as u8 + 4 * m.control as u8
 }
+
+/// The bytes of a paste, as xterm.js sends them: each line break becomes CR,
+/// and the text is wrapped in ESC[200~ … ESC[201~ when the app asks for
+/// bracketed paste.
+pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let body = text.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed {
+        format!("\x1b[200~{body}\x1b[201~").into_bytes()
+    } else {
+        body.into_bytes()
+    }
+}

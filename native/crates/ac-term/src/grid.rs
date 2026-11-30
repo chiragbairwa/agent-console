@@ -189,6 +189,22 @@ impl TermGrid {
         (p.column.0 as u16, p.line.0.max(0) as u16)
     }
 
+    /// Scroll the view into the history: positive = up (older lines).
+    pub fn scroll(&mut self, lines: i32) {
+        self.term
+            .scroll_display(alacritty_terminal::grid::Scroll::Delta(lines));
+    }
+
+    pub fn scroll_to_bottom(&mut self) {
+        self.term
+            .scroll_display(alacritty_terminal::grid::Scroll::Bottom);
+    }
+
+    /// True when the view shows history, not the live screen.
+    pub fn is_scrolled(&self) -> bool {
+        self.term.grid().display_offset() > 0
+    }
+
     /// False when the app hid the cursor (DECTCEM, `ESC [ ? 25 l`).
     pub fn cursor_visible(&self) -> bool {
         self.term

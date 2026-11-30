@@ -73,3 +73,30 @@ fn hidden_cursor_is_reported() {
     g.feed(b"\x1b[?25h");
     assert!(g.cursor_visible());
 }
+
+#[test]
+fn scroll_shows_history_and_back() {
+    let mut g = TermGrid::new(10, 3, 100);
+    for i in 0..10 {
+        g.feed(format!("l{i}\r\n").as_bytes());
+    }
+    // Screen: l8, l9, "".
+    assert_eq!(g.row_text(0), "l8");
+    g.scroll(2);
+    assert_eq!(g.row_text(0), "l6");
+    assert!(g.is_scrolled());
+    g.scroll(-100);
+    assert_eq!(g.row_text(0), "l8");
+    assert!(!g.is_scrolled());
+}
+
+#[test]
+fn new_output_returns_to_bottom() {
+    let mut g = TermGrid::new(10, 3, 100);
+    for i in 0..10 {
+        g.feed(format!("l{i}\r\n").as_bytes());
+    }
+    g.scroll(2);
+    g.scroll_to_bottom();
+    assert_eq!(g.row_text(0), "l8");
+}

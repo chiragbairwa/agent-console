@@ -28,8 +28,9 @@ pub fn mono_font() -> Font {
 /// How the view gets its size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fit {
-    /// Fill the window below a header of this height, and resize the PTY (focus mode).
-    Window { top: f32 },
+    /// Fill the window below a header of `top` and left of a panel of `right`
+    /// screen pixels, and resize the PTY (focus mode).
+    Window { top: f32, right: f32 },
     /// A canvas tile: the owner sets the grid size and the zoom (`set_tile`).
     Tile,
 }
@@ -63,9 +64,13 @@ impl TermView {
             tx,
             focus: cx.focus_handle(),
             sent,
-            fit: Fit::Window { top: 0. },
+            fit: Fit::Window { top: 0., right: 0. },
             scale: 1.,
         }
+    }
+
+    pub fn set_fit(&mut self, fit: Fit) {
+        self.fit = fit;
     }
 
     pub fn with_fit(mut self, fit: Fit) -> Self {
@@ -119,11 +124,11 @@ impl TermView {
 
     /// Focus mode: resize the grid and the PTY when the size in cells changed.
     fn fit_window(&mut self, window: &Window) {
-        let Fit::Window { top } = self.fit else {
+        let Fit::Window { top, right } = self.fit else {
             return;
         };
         let size = window.viewport_size();
-        let cols = ((f32::from(size.width) - 8.) / cell_width(self.font_size, window))
+        let cols = ((f32::from(size.width) - right - 8.) / cell_width(self.font_size, window))
             .floor()
             .max(2.0) as u16;
         let rows = ((f32::from(size.height) - top - 8.) / line_height(self.font_size))
@@ -155,8 +160,59 @@ impl TermView {
         &self.focus
     }
 
+    /// Paste text as typed input (bracketed when the app asks for it).
+    pub fn paste(&mut self, text: &str, cx: &mut Context<Self>) {
+        let bytes = crate::keys::paste_bytes(text, self.grid.bracketed_paste());
+        self.grid.scroll_to_bottom();
+        let _ = self.tx.try_send(Command::Typing {
+            id: self.id.clone(),
+        });
+        let _ = self.tx.try_send(Command::Input {
+            id: self.id.clone(),
+            bytes,
+        });
+        cx.notify();
+    }
+
+    fn on_scroll(&mut self, e: &gpui::ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // Ctrl + wheel zooms the canvas: let the event go to the canvas.
+        if e.modifiers.control {
+            return;
+        }
+        let lines = match e.delta {
+            gpui::ScrollDelta::Lines(l) => (l.y * 3.).round() as i32,
+            gpui::ScrollDelta::Pixels(p) => {
+                (f32::from(p.y) / (line_height(self.font_size) * self.scale)).round() as i32
+            }
+        };
+        if lines != 0 {
+            self.grid.scroll(lines);
+            cx.notify();
+        }
+        cx.stop_propagation();
+    }
+
     fn on_key(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let k = &ev.keystroke;
+        // Paste: Ctrl+Shift+V (Cmd+V on macOS).
+        let paste = (k.key == "v" && k.modifiers.control && k.modifiers.shift)
+            || (cfg!(target_os = "macos") && k.key == "v" && k.modifiers.platform);
+        if paste {
+            if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                self.paste(&text, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        // Shift+Esc leaves focus mode: the canvas handles it.
+        if k.key == "escape" && k.modifiers.shift {
+            return;
+        }
         if let Some(bytes) = encode_key(&ev.keystroke, self.grid.app_cursor()) {
+            if self.grid.is_scrolled() {
+                self.grid.scroll_to_bottom();
+                cx.notify();
+            }
             let _ = self.tx.try_send(Command::Typing {
                 id: self.id.clone(),
             });
@@ -254,7 +310,8 @@ impl Render for TermView {
         let lh: Pixels = px(line_height(self.font_size) * self.scale);
         let (ccol, crow) = self.grid.cursor();
         let rows = (0..self.grid.rows()).map(|r| {
-            let cursor = (r == crow && self.grid.cursor_visible()).then_some(ccol);
+            let cursor = (r == crow && self.grid.cursor_visible() && !self.grid.is_scrolled())
+                .then_some(ccol);
             let (text, runs) = row_runs(self.grid.cells(r), cursor, &base);
             div()
                 .h(lh)
@@ -265,6 +322,7 @@ impl Render for TermView {
             .id("term")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_scroll(cx.listener(Self::on_scroll))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.focus.focus(window, cx)),
