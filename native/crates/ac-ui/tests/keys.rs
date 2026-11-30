@@ -39,3 +39,15 @@ fn escape() {
 fn plain_char() {
     assert_eq!(encode_key(&ks("a"), false), Some(b"a".to_vec()));
 }
+
+#[test]
+fn paste_is_bracketed_when_mode_on() {
+    use ac_ui::keys::paste_bytes;
+    assert_eq!(
+        paste_bytes("a\nb", true),
+        b"\x1b[200~a\rb\x1b[201~".to_vec()
+    );
+    assert_eq!(paste_bytes("a\nb", false), b"a\rb".to_vec());
+    // CRLF counts as one line break, as in xterm.js.
+    assert_eq!(paste_bytes("a\r\nb", false), b"a\rb".to_vec());
+}

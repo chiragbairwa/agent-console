@@ -83,6 +83,8 @@ pub struct ConsoleApp {
     /// The worker in focus mode.
     focus: Option<Entity<TermView>>,
     viewport: (f32, f32),
+    /// The details panel in focus mode (web: `ac.focusInfo`).
+    show_details: bool,
     cell_w: f32,
     fitted: bool,
     theme: Theme,
@@ -121,6 +123,7 @@ impl ConsoleApp {
             sel: HashSet::new(),
             focus: None,
             viewport: (1400., 900.),
+            show_details: false,
             cell_w: TILE_FONT * 0.6,
             fitted: false,
             theme: theme::dark(),
@@ -241,7 +244,7 @@ impl ConsoleApp {
         let tx = self.tx.clone();
         let view = cx.new(|cx| {
             TermView::new(id.to_string(), TermGrid::new(120, 40, 5000), 14., tx, cx)
-                .with_fit(Fit::Window { top: TOP_H + 36. })
+                .with_fit(self.focus_fit())
         });
         let fh = view.read(cx).focus_handle_ref().clone();
         fh.focus(window, cx);
@@ -264,10 +267,24 @@ impl ConsoleApp {
     pub fn close_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(f) = self.focus.take() {
             let id = f.read(cx).id.clone();
+            // Give the PTY the box size back (web FocusTerm.close), then close the socket.
+            if let Some(w) = self.console.workers.get(&id) {
+                let (cols, rows) = if w.w.is_some() && w.h.is_some() {
+                    let r = self.rect(w);
+                    tile_grid(r.w, r.h, self.cell_w)
+                } else {
+                    BASE
+                };
+                let _ = self.tx.try_send(Command::Resize {
+                    id: id.clone(),
+                    cols,
+                    rows,
+                });
+            }
             let _ = self
                 .tx
                 .try_send(Command::UnsubscribeTerm { id: id.clone() });
-            // The tile subscribes again on the next frame and gives the PTY its size back.
+            // The tile subscribes again on the next frame.
             if let Some(t) = self.tiles.get(&id) {
                 t.update(cx, |t, _| t.reset());
             }
@@ -689,6 +706,242 @@ impl ConsoleApp {
             .child(grip)
     }
 
+    fn button(
+        &self,
+        id: &'static str,
+        label: impl Into<SharedString>,
+        on: bool,
+    ) -> gpui::Stateful<gpui::Div> {
+        let t = &self.theme;
+        div()
+            .id(id)
+            .px_2()
+            .py_1()
+            .border_1()
+            .border_color(if on { t.accent } else { t.line })
+            .rounded(px(6.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .child(label.into())
+    }
+
+    /// Focus mode: the header of web/index.html `.fhd`, the terminal, the
+    /// details panel and the strip with one button for each worker.
+    fn render_focus(
+        &mut self,
+        id: &str,
+        view: Entity<TermView>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let Some(w) = self.console.workers.get(id).cloned() else {
+            return div().into_any_element();
+        };
+        let t = &self.theme;
+        let repo = [Some(w.repo.clone()), w.branch.clone()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let stopped = w.status == ac_client::Status::Stopped;
+        let (i1, i2, i3) = (w.id.clone(), w.id.clone(), w.id.clone());
+        let bar = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(36.))
+            .px_3()
+            .bg(t.panel)
+            .border_b_1()
+            .border_color(t.line)
+            .child(
+                self.button("back", "◀ Back to Map  Shift+Esc", false)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_focus(window, cx))),
+            )
+            .child(
+                div()
+                    .size(px(9.))
+                    .rounded_full()
+                    .bg(theme::status_color(t, w.status)),
+            )
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(w.name.clone()),
+            )
+            .child(div().text_color(t.muted).text_size(px(12.)).child(repo))
+            .child(div().flex_1())
+            .child(
+                self.button("details", "Details", self.show_details)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_details = !this.show_details;
+                        let fit = this.focus_fit();
+                        if let Some(f) = &this.focus {
+                            f.update(cx, |f, _| f.set_fit(fit));
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                self.button("interrupt", "Interrupt", false)
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.post(
+                            format!("/api/workers/{i1}/interrupt"),
+                            serde_json::json!({}),
+                        );
+                    })),
+            )
+            .child(
+                self.button("editor", "Open in VS Code", false)
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.post(
+                            format!("/api/workers/{i2}/open-editor"),
+                            serde_json::json!({}),
+                        );
+                    })),
+            )
+            .child(
+                self.button("stop", if stopped { "Resume" } else { "Stop" }, false)
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        let act = if stopped { "restart" } else { "stop" };
+                        this.post(
+                            format!("/api/workers/{i3}/{act}"),
+                            serde_json::json!({ "resume": true }),
+                        );
+                    })),
+            );
+        let c = &self.console;
+        let con = c
+            .links
+            .iter()
+            .filter(|l| l.a == w.id || l.b == w.id)
+            .map(|l| {
+                let other = if l.a == w.id { &l.b } else { &l.a };
+                let n = c
+                    .workers
+                    .get(other)
+                    .map(|x| x.name.clone())
+                    .unwrap_or("?".into());
+                if l.by == "you" {
+                    format!("{n} (yours)")
+                } else {
+                    n
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let nd = c
+            .needs
+            .iter()
+            .filter(|n| n.id == w.id)
+            .map(|n| n.text.clone())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let rows: Vec<(&str, String)> = vec![
+            ("Status", format!("{:?}", w.status).to_lowercase()),
+            ("Task", w.task.clone()),
+            ("Folder", w.cwd.clone()),
+            ("Branch", w.branch.clone().unwrap_or("—".into())),
+            (
+                "Connected to",
+                if con.is_empty() { "none".into() } else { con },
+            ),
+            ("Needs you", if nd.is_empty() { "—".into() } else { nd }),
+            (
+                "Queued",
+                c.queued.get(&w.id).copied().unwrap_or(0).to_string(),
+            ),
+            (
+                "tmux",
+                format!("tmux -L agent-console attach -t ac-{}", w.id),
+            ),
+        ];
+        let details = div()
+            .w(px(320.))
+            .p_3()
+            .bg(t.panel)
+            .border_l_1()
+            .border_color(t.line)
+            .text_size(px(12.))
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .mb_2()
+                    .child("Details"),
+            )
+            .children(rows.into_iter().map(|(a, b)| {
+                div()
+                    .mb_2()
+                    .child(div().text_color(t.muted).child(a))
+                    .child(div().child(b))
+            }));
+        let strip = div()
+            .flex()
+            .gap_1()
+            .px_3()
+            .py_1()
+            .bg(t.panel)
+            .border_t_1()
+            .border_color(t.line)
+            .children(c.workers.values().enumerate().map(|(i, x)| {
+                let xid = x.id.clone();
+                div()
+                    .id(SharedString::from(format!("thumb-{}", x.id)))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py(px(2.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if x.id == w.id { t.accent } else { t.line })
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .child(
+                        div()
+                            .size(px(8.))
+                            .rounded_full()
+                            .bg(theme::status_color(t, x.status)),
+                    )
+                    .child(format!("{} {}", x.name, i + 1))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.switch_focus(&xid, window, cx)),
+                    )
+            }));
+        let body = div()
+            .flex_1()
+            .flex()
+            .min_h_0()
+            .child(div().flex_1().min_w_0().bg(t.term).child(view))
+            .when(self.show_details, |d| d.child(details));
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(bar)
+            .child(body)
+            .child(strip)
+            .into_any_element()
+    }
+
+    /// The fit of the focus terminal: below the top bar and the focus header,
+    /// above the strip, left of the details panel when it is open.
+    fn focus_fit(&self) -> Fit {
+        Fit::Window {
+            top: TOP_H + 36. + 30.,
+            right: if self.show_details { 320. } else { 0. },
+        }
+    }
+
+    /// Open another worker in focus mode.
+    pub fn switch_focus(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focused_id(cx).as_deref() == Some(id) {
+            return;
+        }
+        self.close_focus(window, cx);
+        self.open_focus(id, window, cx);
+    }
+
     fn render_top(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = &self.theme;
         let (dot, label) = match self.conn {
@@ -782,45 +1035,9 @@ impl Render for ConsoleApp {
             .text_color(t.ink)
             .font_family(".SystemUIFont")
             .child(top);
-        if let Some(f) = &self.focus {
+        if let Some(f) = self.focus.clone() {
             let id = f.read(cx).id.clone();
-            let name = self
-                .console
-                .workers
-                .get(&id)
-                .map(|w| w.name.clone())
-                .unwrap_or(id.clone());
-            let bar = div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(36.))
-                .px_3()
-                .bg(t.panel)
-                .border_b_1()
-                .border_color(t.line)
-                .child(
-                    div()
-                        .id("back")
-                        .px_2()
-                        .py_1()
-                        .border_1()
-                        .border_color(t.line)
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .child("← Back to Map")
-                        .on_click(cx.listener(|this, _, window, cx| this.close_focus(window, cx))),
-                )
-                .child(div().font_weight(gpui::FontWeight::BOLD).child(name))
-                .child(
-                    div()
-                        .text_color(t.muted)
-                        .text_size(px(12.))
-                        .child("Shift+Esc"),
-                );
-            return root
-                .child(bar)
-                .child(div().flex_1().bg(t.term).child(f.clone()));
+            return root.child(self.render_focus(&id, f, cx));
         }
         let workers: Vec<Worker> = self.console.workers.values().cloned().collect();
         let boxes: Vec<_> = workers.iter().map(|w| self.render_box(w, cx)).collect();
