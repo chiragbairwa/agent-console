@@ -6,9 +6,12 @@ pub mod input;
 pub mod keys;
 pub mod needs;
 pub mod sendbox;
+pub mod shell;
 pub mod term_view;
 pub mod theme;
 pub mod tiles;
+#[cfg(not(target_family = "wasm"))]
+pub mod tray;
 
 /// Count renders when `AC_DEBUG_RENDER` is set: prints the counts each second.
 pub fn debug_render(what: &'static str) {
