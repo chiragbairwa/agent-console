@@ -1,0 +1,19 @@
+{
+  "t": "needs",
+  "needs": [
+    {
+      "nid": "n1",
+      "id": "w1",
+      "kind": "guard",
+      "text": "git push origin fix/x",
+      "createdAt": 1764480000000
+    },
+    {
+      "nid": "n2",
+      "id": "advisor",
+      "kind": "question",
+      "text": "Which branch?",
+      "createdAt": 1764480001000
+    }
+  ]
+}
