@@ -764,6 +764,11 @@ impl Registry {
         }
     }
 
+    /// The adapter with this id, from the table of this registry. Default table: `agents::adapter_by_id`.
+    pub fn adapter(&self, id: &str) -> Option<&'static dyn AgentAdapter> {
+        self.lookup(id)
+    }
+
     fn adapter_of(&self, w: &Worker) -> Result<&'static dyn AgentAdapter> {
         let id = w.agent.as_deref().unwrap_or("claude");
         self.lookup(id)

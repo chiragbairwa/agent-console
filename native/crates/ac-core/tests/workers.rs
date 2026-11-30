@@ -5,8 +5,8 @@
 //!   Each test has its own `Store` folder for `config.json` and `state.json`.
 //! - Every test runs with a paused Tokio clock. A wait ends when all other tasks have no more work.
 //! - A TS async call that starts at once (`const p = r.swapAdvisor()`) is a spawned task here.
-//! - `ensureAdvisor`, `handleTool` and `handleHook` are not ported yet. A helper here follows
-//!   `ensureAdvisor`; a test that needs a tool or a hook checks the registry part of the same rule.
+//! - The tests that call `handleTool` are in `workers_tools.rs` (5 tests). `handleHook` is not ported
+//!   yet: a test that needs a hook checks the digest part only (see the `Ruling` in that test).
 
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -14,10 +14,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use ac_core::agents::adapter_by_id;
 use ac_core::agents::types::{
     AgentAdapter, AgentCaps, ChatRead, GuardDecision, HookEvent, Launch, LaunchInput, OptionField,
 };
-use ac_core::agents::{ADAPTERS, adapter_by_id};
 use ac_core::digest::digest_lines;
 use ac_core::external::ExternalSession;
 use ac_core::fakes::{FakeCall, FakeRunner, FakeTmux, Reply};
@@ -488,57 +488,9 @@ fn stub_lookup(codex_off: Arc<AtomicBool>) -> AdapterLookup {
     })
 }
 
-/// The same steps as `ensureAdvisor` in `src/advisor.ts` (not ported yet).
+/// `ensureAdvisor` of `src/advisor.ts`.
 async fn ensure_advisor(reg: &Registry, cfg: &Config) -> anyhow::Result<()> {
-    let adv = reg.get("advisor");
-    let mut agent = cfg.advisor_agent.clone();
-    if let Some(a) = &agent
-        && adv.is_none()
-        && !adapter_by_id(a).is_some_and(|x| x.caps().advisor)
-    {
-        let first = ADAPTERS
-            .iter()
-            .find(|a| a.caps().advisor)
-            .ok_or_else(|| anyhow::anyhow!("no agent can be the advisor"))?;
-        reg.activity(&format!(
-            "advisorAgent \"{a}\" cannot be the advisor; using {}",
-            first.label()
-        ));
-        agent = Some(first.id().to_string());
-    }
-    match adv {
-        None => {
-            let mut i = seat_in("Advisor", &cfg.advisor_cwd, Role::Advisor);
-            i.agent = agent;
-            reg.spawn(i).await?;
-        }
-        Some(a) if a.status == Status::Stopped => reg.restart("advisor", true).await?,
-        Some(_) => {}
-    }
-    for w in reg.workers() {
-        if w.role == Role::Worker && !reg.linked("advisor", &w.id) {
-            reg.connect("advisor", &w.id, By::Advisor);
-        }
-    }
-    // A reviewer is never created here. A stopped one restarts with its own agent, and keeps its one link to the lead.
-    let r: anyhow::Result<()> = async {
-        if let Some(rv) = reg.reviewer()
-            && rv.status == Status::Stopped
-        {
-            reg.restart(&rv.id, true).await?;
-        }
-        if let Some(rv) = reg.reviewer()
-            && !reg.linked("advisor", &rv.id)
-        {
-            reg.connect("advisor", &rv.id, By::Advisor);
-        }
-        Ok(())
-    }
-    .await;
-    if let Err(e) = r {
-        reg.activity(&format!("Reviewer did not restart: {e}"));
-    }
-    Ok(())
+    ac_core::advisor::ensure_advisor(reg, cfg).await
 }
 
 fn ext(pid: u32, session: &str, name: &str) -> ExternalSession {
@@ -2491,23 +2443,6 @@ async fn remote_hosts_discover_does_not_stop_a_remote_worker_for_a_missing_local
 }
 
 #[tokio::test(start_paused = true)]
-async fn remote_hosts_capture_tool_reads_through_the_worker_host() {
-    // Ruling: `handleTool` (src/tools.ts) is not ported yet. The read_worker tool calls the capture
-    // of the tmux of the worker. This test checks that call through `Registry::capture`.
-    let _g = REMOTE_LOCK.lock().await;
-    let c = Ctx::new();
-    let (r, rm) = mk_remote(&c);
-    rm.up().await;
-    r.spawn(seat_in("Advisor", "/l", Role::Advisor))
-        .await
-        .unwrap();
-    r.spawn(spawn_remote("Rem", "/r")).await.unwrap();
-    r.capture("rem", CaptureOpts::default()).await.unwrap();
-    assert_eq!(c.tmux.of("capture").len(), 0);
-    assert!(rm.cmds().iter().any(|s| s.contains("capture-pane")));
-}
-
-#[tokio::test(start_paused = true)]
 async fn remote_hosts_a_failed_ssh_list_keeps_a_live_worker_as_it_is_ssh_code_255_marks_the_host_offline()
  {
     let _g = REMOTE_LOCK.lock().await;
@@ -2742,97 +2677,6 @@ async fn shell_box_open_shell_does_not_link_the_shell_to_the_advisor() {
             .iter()
             .any(|l| l.a == "shell-mac" || l.b == "shell-mac")
     );
-}
-
-#[tokio::test(start_paused = true)]
-async fn shell_box_send_message_to_a_shell_is_refused() {
-    // Ruling: the tool `send_message` is not ported yet. The registry rule under it is `deliver`.
-    let _g = REMOTE_LOCK.lock().await;
-    let c = Ctx::new();
-    let (r, rm) = mk_remote(&c);
-    rm.up().await;
-    r.spawn(spawn_in("Nova", "/r")).await.unwrap();
-    r.open_shell("mac").await.unwrap();
-    r.connect("nova", "shell-mac", By::You);
-    assert_eq!(
-        err_of(r.deliver("nova", "shell-mac", "hi").await),
-        "shell boxes take input only from you"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn shell_box_send_to_worker_read_worker_and_interrupt_worker_refuse_a_shell() {
-    // Ruling: the three tools are not ported yet. The registry part is the refusal of `deliver`
-    // for the advisor, and the kind `shell` that the tools read for the other two refusals.
-    let _g = REMOTE_LOCK.lock().await;
-    let c = Ctx::new();
-    let (r, rm) = mk_remote(&c);
-    rm.up().await;
-    let mut cfg = c.cfg();
-    cfg.advisor_cwd = "/r".into();
-    ensure_advisor(&r, &cfg).await.unwrap();
-    r.open_shell("mac").await.unwrap();
-    assert_eq!(
-        err_of(r.deliver("advisor", "shell-mac", "ls").await),
-        "shell boxes take input only from you"
-    );
-    assert_eq!(r.get("shell-mac").unwrap().kind, Some(Kind::Shell));
-}
-
-#[tokio::test(start_paused = true)]
-async fn shell_box_connect_to_a_shell_is_refused_and_deliver_refuses_a_shell_for_any_sender_but_you()
- {
-    let _g = REMOTE_LOCK.lock().await;
-    let c = Ctx::new();
-    let (r, rm) = mk_remote(&c);
-    rm.up().await;
-    let mut cfg = c.cfg();
-    cfg.advisor_cwd = "/r".into();
-    ensure_advisor(&r, &cfg).await.unwrap();
-    r.spawn(spawn_in("Nova", "/r")).await.unwrap();
-    r.open_shell("mac").await.unwrap();
-    // The tool `connect` calls `connect(a, b, 'advisor')`. The registry refuses a shell for that sender.
-    assert!(!r.connect("nova", "shell-mac", By::Advisor));
-    assert_eq!(
-        err_of(r.deliver("nova", "shell-mac", "x").await),
-        "shell boxes take input only from you"
-    );
-    assert_eq!(
-        err_of(r.deliver("advisor", "shell-mac", "x").await),
-        "shell boxes take input only from you"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn shell_box_list_connections_leaves_shells_out() {
-    // Ruling: the tool `list_connections` is not ported yet. It lists the linked peers that are not
-    // shells. This test builds the same list from `links()` and `get()`.
-    let _g = REMOTE_LOCK.lock().await;
-    let c = Ctx::new();
-    let (r, rm) = mk_remote(&c);
-    rm.up().await;
-    r.spawn(spawn_in("Nova", "/r")).await.unwrap();
-    r.spawn(spawn_in("Pal", "/r")).await.unwrap();
-    r.open_shell("mac").await.unwrap();
-    r.connect("nova", "shell-mac", By::You);
-    r.connect("nova", "pal", By::You);
-    let peers: Vec<(String, String)> = r
-        .links()
-        .iter()
-        .filter(|l| l.a == "nova" || l.b == "nova")
-        .map(|l| {
-            if l.a == "nova" {
-                l.b.clone()
-            } else {
-                l.a.clone()
-            }
-        })
-        .filter_map(|id| r.get(&id))
-        .filter(|w| w.kind != Some(Kind::Shell))
-        .map(|w| (w.name, w.host.unwrap_or_else(|| "local".into())))
-        .collect();
-    assert_eq!(peers, vec![("Pal".to_string(), "local".to_string())]);
-    assert!(r.linked("nova", "shell-mac"));
 }
 
 #[tokio::test(start_paused = true)]
