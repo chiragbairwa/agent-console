@@ -1,0 +1,43 @@
+{
+  "cmd": [
+    "codex",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "--dangerously-bypass-hook-trust",
+    "-c",
+    "check_for_update_on_startup=false",
+    "-c",
+    "projects={ \"/r/a b/x\" = { trust_level = \"trusted\" } }",
+    "-c",
+    "mcp_servers.agent-console.url=\"http://u/mcp\"",
+    "-c",
+    "mcp_servers.agent-console.env_http_headers={ \"x-ac-token\" = \"AC_TOKEN\", \"x-ac-id\" = \"AC_ID\" }",
+    "-c",
+    "mcp_servers.agent-console.tool_timeout_sec=1800",
+    "-c",
+    "hooks.SessionStart=[{hooks=[{type=\"command\",command=\"curl -s -o /dev/null --max-time 5 -H \\\"x-ac-token: $AC_TOKEN\\\" -H \\\"x-ac-id: $AC_ID\\\" -H 'content-type: application/json' --data-binary @- \\\"$AC_URL/hook/SessionStart\\\" || true\",timeout=10}]}]",
+    "-c",
+    "hooks.UserPromptSubmit=[{hooks=[{type=\"command\",command=\"curl -s -o /dev/null --max-time 5 -H \\\"x-ac-token: $AC_TOKEN\\\" -H \\\"x-ac-id: $AC_ID\\\" -H 'content-type: application/json' --data-binary @- \\\"$AC_URL/hook/UserPromptSubmit\\\" || true\",timeout=10}]}]",
+    "-c",
+    "hooks.PreToolUse=[{hooks=[{type=\"command\",command=\"curl -sf --connect-timeout 2 --max-time 930 -H \\\"x-ac-token: $AC_TOKEN\\\" -H \\\"x-ac-id: $AC_ID\\\" -H 'content-type: application/json' --data-binary @- \\\"$AC_URL/hook/PreToolUse\\\" || printf '%s\\\\n' '{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"PreToolUse\\\",\\\"permissionDecision\\\":\\\"deny\\\",\\\"permissionDecisionReason\\\":\\\"Agent Console is not reachable. Wait, then try again.\\\"}}'\",timeout=930}]}]",
+    "-c",
+    "hooks.PostToolUse=[{hooks=[{type=\"command\",command=\"curl -s -o /dev/null --max-time 5 -H \\\"x-ac-token: $AC_TOKEN\\\" -H \\\"x-ac-id: $AC_ID\\\" -H 'content-type: application/json' --data-binary @- \\\"$AC_URL/hook/PostToolUse\\\" || true\",timeout=10}]}]",
+    "-c",
+    "hooks.Stop=[{hooks=[{type=\"command\",command=\"curl -s -o /dev/null --max-time 5 -H \\\"x-ac-token: $AC_TOKEN\\\" -H \\\"x-ac-id: $AC_ID\\\" -H 'content-type: application/json' --data-binary @- \\\"$AC_URL/hook/Stop\\\" || true\",timeout=10}]}]",
+    "-c",
+    "model=\"m\\\"1\"",
+    "-c",
+    "model_reasoning_effort=\"high\"",
+    "-c",
+    "developer_instructions=\"R\\n\\\"1\\\"\"",
+    "resume",
+    "sid1",
+    "--",
+    "--x"
+  ],
+  "env": {
+    "AC_URL": "http://u",
+    "AC_TOKEN": "tok",
+    "AC_ID": "cx",
+    "AC_ROLE": "advisor"
+  }
+}
