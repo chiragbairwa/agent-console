@@ -1,0 +1,108 @@
+# Builds the native Agent Console app (Rust + GPUI) and attaches it to a GitHub pre-release.
+#
+# - This workflow is separate from release.yml. It starts only on tags such as native-v0.1.0.
+#   The tags v* of the current app never start it.
+# - The release is a pre-release and is never "latest". The download links of the
+#   current app (releases/latest) do not change.
+# - The release text is native/release-notes/<tag>.md. The workflow stops when that file is missing.
+name: native-release
+
+on:
+  push:
+    tags: ["native-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to update, for example native-v0.1.0"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check the release notes and the version
+        run: |
+          set -euo pipefail
+          test -s "native/release-notes/$TAG.md" || { echo "::error::native/release-notes/$TAG.md is missing"; exit 1; }
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' native/Cargo.toml | head -1)
+          [ "native-v$v" = "$TAG" ] || { echo "::error::native/Cargo.toml version $v does not match $TAG"; exit 1; }
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, exe: agent-console-desktop }
+          - { name: macos-arm64, os: macos-latest, exe: agent-console-desktop }
+          - { name: windows-x64, os: windows-latest, exe: agent-console-desktop.exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Linux packages for GPUI
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libxkbcommon-x11-dev libx11-xcb-dev libvulkan-dev \
+            libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev libasound2-dev
+      - run: rustup show active-toolchain
+      - run: cargo test --workspace
+      - run: cargo build -p ac-ui --release
+      - name: Package
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          name="agent-console-desktop-${TAG#native-v}-${{ matrix.name }}"
+          if [ "${{ runner.os }}" = Windows ]; then
+            cp "target/release/${{ matrix.exe }}" "out/$name.exe"
+          else
+            tar -czf "out/$name.tar.gz" -C target/release "${{ matrix.exe }}"
+          fi
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.name }}
+          path: native/out/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - name: Make SHA256SUMS
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Agent Console native ${{ env.TAG }}
+          body_path: native/release-notes/${{ env.TAG }}.md
+          files: dist/*
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          prerelease: true
+          make_latest: false

@@ -1,0 +1,5 @@
+[toolchain]
+# GPUI at the pinned Zed commit needs this toolchain.
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

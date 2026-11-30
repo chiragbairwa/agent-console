@@ -58,3 +58,18 @@ rg -n '"version"' package.json; rg -n "version: '" src/mcp.ts
 ```
 
 If they do not agree, tell the user. Use the higher value as the base.
+
+## Native app (Rust + GPUI) — branch `native-gpui` only
+
+The native app is separate from the current app until the user decides to merge it.
+
+- Branch: `native-gpui` (long-lived). Do the native work here. Do not merge it into `main` without the user's OK.
+- Version: `native/Cargo.toml` → `[workspace.package] version`. It starts at `0.1.0`. It is independent of `package.json` and `src/mcp.ts`.
+- Do not change the app version (`package.json`, `src/mcp.ts`) or the `v*` tags for native work.
+- Version step: the same MINOR/PATCH rule as above, on the native version.
+- Commit: `chore(native): release native-vX.Y.Z`. Tag: `git tag -a native-vX.Y.Z -m "native-vX.Y.Z: <summary>"`.
+- Release notes: `native/release-notes/native-vX.Y.Z.md`.
+- Release workflow: `.github/workflows/native-release.yml`. It runs only on `native-v*` tags and makes a pre-release that is never "latest".
+- CI: `.github/workflows/native.yml` runs only for `native-gpui`.
+- Checks before a native commit, in `native/`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. One heavy job at a time.
+- Live client tests: `AC_TEST_LIVE=1 cargo test -p ac-client -- --ignored`. They use a private tmux socket and never touch the real sessions.
