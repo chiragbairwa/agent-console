@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BASH_FAILSAFE, CURL_POST, sessionFiles } from '../src/sessionfiles';
+import { CURL_POST, sessionFiles } from '../src/sessionfiles';
 import { projectSlug } from '../src/agents/claude';
 import { homedir } from 'node:os';
 import { loadConfig } from '../src/store';
@@ -47,27 +47,11 @@ describe('sessionFiles', () => {
     expect(JSON.stringify(s.hooks)).not.toContain('agent-console');
   });
 
-  test('Bash gets a curl fail-safe: "ask" when the console does not answer', () => {
+  test('PreToolUse has only the HTTP guard hook: no Bash fail-safe command', () => {
     const s = JSON.parse(readFileSync(sessionFiles(worker(), loadConfig(), { ...base }).settingsPath, 'utf8'));
-    expect(s.hooks.PreToolUse[1]).toEqual({ matcher: 'Bash', hooks: [{ type: 'command', command: BASH_FAILSAFE, timeout: 10 }] });
-  });
-
-  test('fail-safe limits: 2 s to connect, 8 s in total (inside the 10 s hook timeout)', () => {
-    expect(BASH_FAILSAFE).toContain('--connect-timeout 2');
-    expect(BASH_FAILSAFE).toContain('--max-time 8');
-  });
-
-  // Async: a sync spawn would block the event loop, and the test server below could not answer.
-  const runFailsafe = async (url: string) => {
-    const p = Bun.spawn(['sh', '-c', BASH_FAILSAFE], { env: { ...process.env, AC_URL: url, AC_TOKEN: 't' }, stdout: 'pipe' });
-    const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
-    return { code, out };
-  };
-
-  test('fail-safe, console down: prints an "ask" decision and exits 0', async () => {
-    const r = await runFailsafe('http://127.0.0.1:1');
-    expect(r.code).toBe(0);
-    expect(JSON.parse(r.out).hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'ask' });
+    expect(s.hooks.PreToolUse).toHaveLength(1);
+    expect(s.hooks.PreToolUse[0].hooks).toEqual([{ type: 'http', url: `${base.url}/hook/PreToolUse`, headers: { 'x-ac-token': base.token, 'x-ac-id': worker().id }, timeout: 600 }]);
+    expect(JSON.stringify(s.hooks)).not.toContain('api/health');
   });
 
   test('SessionStart curl posts stdin with the token and id; console down still exits 0', async () => {
@@ -82,19 +66,6 @@ describe('sessionFiles', () => {
       expect(got as unknown).toEqual({ id: 'w1', body: { session_id: 'abc' } });
       expect(await run('http://127.0.0.1:1')).toBe(0);
     } finally { srv.stop(true); }
-  });
-
-  // A busy machine can make the console slow for a few seconds. Slow is not down: no "ask".
-  test('fail-safe, console slow (3 s) but up: prints nothing', async () => {
-    const srv = Bun.serve({ port: 0, fetch: async () => { await Bun.sleep(3000); return Response.json({ ok: true }); } });
-    try { expect(await runFailsafe(`http://127.0.0.1:${srv.port}`)).toEqual({ code: 0, out: '' }); }
-    finally { srv.stop(true); }
-  }, 10_000);
-
-  test('fail-safe, console up: prints nothing', async () => {
-    const srv = Bun.serve({ port: 0, fetch: () => Response.json({ ok: true }) });
-    try { expect(await runFailsafe(`http://127.0.0.1:${srv.port}`)).toEqual({ code: 0, out: '' }); }
-    finally { srv.stop(true); }
   });
 
   test('mcp config points at the console over HTTP: no helper process', () => {

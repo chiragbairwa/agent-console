@@ -79,7 +79,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 - [ ] E1. Hook events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SubagentStop`, `SessionEnd`.
 - [ ] E2. `SessionStart` uses a `curl` command hook (Claude skips HTTP hooks on that event).
-- [ ] E3. Bash fail-safe: when the console does not answer, each Bash command asks in the terminal.
+- [x] E3. Bash fail-safe: removed in v0.7.1. Do not port it. The HTTP PreToolUse hook is the only guard.
 - [ ] E4. Default guard patterns: `git push`, `az pipelines … run`, `az pipelines runs … approv…`, `terraform apply`. Plus `guardPatterns` from config. A bad regex is skipped.
 - [ ] E5. A guarded command waits for Allow or Deny. `hookTimeoutSec` sets the limit.
 - [ ] E6. Need kinds: `guard` (Allow, Deny), `question` (Answer text), `permission` (Open the terminal), `waiting`.
