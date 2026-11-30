@@ -1,0 +1,26 @@
+{
+  "t": "worker",
+  "worker": {
+    "id": "w1",
+    "name": "api-fix",
+    "role": "worker",
+    "cwd": "/home/u/code/api",
+    "repo": "/home/u/code/api",
+    "branch": "fix/x",
+    "worktree": "/home/u/code/api/.worktrees/x",
+    "status": "needs-you",
+    "task": "Fix the bug",
+    "x": 820,
+    "y": 0,
+    "w": 760,
+    "h": 560,
+    "lastUserInputAt": 1764480000000,
+    "host": "mac-mini",
+    "options": {
+      "model": "opus"
+    },
+    "lastSessions": {
+      "claude": "s-2"
+    }
+  }
+}

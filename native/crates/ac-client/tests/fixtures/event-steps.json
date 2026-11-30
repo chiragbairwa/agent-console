@@ -1,0 +1,32 @@
+{
+  "t": "steps",
+  "id": "w1",
+  "track": {
+    "source": "chat",
+    "loose": [],
+    "steps": [
+      {
+        "key": "c1",
+        "text": "Read the code",
+        "status": "completed",
+        "startedAt": 1,
+        "endedAt": 2,
+        "tools": [
+          {
+            "at": 1,
+            "tool": "Read",
+            "detail": "a.ts",
+            "end": 2
+          }
+        ]
+      },
+      {
+        "key": "c2",
+        "text": "Fix the bug",
+        "status": "in_progress",
+        "startedAt": 2,
+        "tools": []
+      }
+    ]
+  }
+}
