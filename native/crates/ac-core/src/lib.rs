@@ -10,6 +10,8 @@ pub mod dirs;
 pub mod docpath;
 pub mod doctor;
 pub mod external;
+pub mod fakes;
+pub mod hook;
 pub mod guard;
 pub mod hostcheck;
 pub mod hostpool;
