@@ -16,9 +16,11 @@ fn arg(name: &str) -> Option<String> {
 
 fn main() {
     let worker = arg("--worker");
-    let (tx, rx) = start(Endpoint::from_env_and_config());
+    let ep = Endpoint::from_env_and_config();
+    let (tx, rx) = start(ep.clone());
 
     gpui_platform::application().run(move |cx: &mut App| {
+        ac_ui::input::bind_keys(cx);
         // The default frame from the plan: x 80, y 60, 1400 x 900.
         let bounds = Bounds::new(point(px(80.), px(60.)), size(px(1400.), px(900.)));
         let window = cx
@@ -32,7 +34,7 @@ fn main() {
                     ..Default::default()
                 },
                 |window, cx| {
-                    let app = cx.new(|cx| ConsoleApp::new(tx.clone(), cx));
+                    let app = cx.new(|cx| ConsoleApp::new(tx.clone(), ep.clone(), cx));
                     app.focus_handle(cx).focus(window, cx);
                     app
                 },

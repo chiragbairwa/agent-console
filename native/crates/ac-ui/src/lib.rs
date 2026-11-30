@@ -2,7 +2,10 @@
 
 pub mod camera;
 pub mod canvas;
+pub mod input;
 pub mod keys;
+pub mod needs;
+pub mod sendbox;
 pub mod term_view;
 pub mod theme;
 pub mod tiles;
