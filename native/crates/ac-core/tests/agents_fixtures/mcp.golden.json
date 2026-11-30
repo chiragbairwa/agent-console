@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "agent-console": {
+      "type": "http",
+      "url": "http://127.0.0.1:7878/mcp",
+      "headers": {
+        "x-ac-token": "t0k",
+        "x-ac-id": "nova"
+      }
+    }
+  }
+}
