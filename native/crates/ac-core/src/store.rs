@@ -1,1 +1,276 @@
-//! Port of `src/store.ts`. Not ported yet.
+//! Port of `src/store.ts`: the config, the state and the token on disk.
+//!
+//! The store takes its folder as a parameter (`Store::new`). `Store::from_env`
+//! reads `AC_CONFIG_DIR`, as `configDir()` does in `src/paths.ts`.
+//! File modes (0700 folder, 0600 token and config) apply on Unix only.
+
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use rand::RngCore;
+use serde_json::{Map as JsonMap, Value};
+
+use crate::types::{Config, Host, State};
+
+const ACTIVITY_MAX: usize = 500;
+
+/// The user's Desktop folder (see `paths::desktop_dir`).
+pub fn desktop_dir() -> String {
+    crate::paths::desktop_dir(&crate::paths::DesktopEnv::default())
+}
+
+use crate::hosts::validate_host;
+
+/// The files of one config folder: `config.json`, `state.json` and `token`.
+#[derive(Clone, Debug)]
+pub struct Store {
+    dir: PathBuf,
+}
+
+fn empty_state() -> State {
+    State::default()
+}
+
+fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
+    let tmp = PathBuf::from(format!("{}.tmp-{}", path.display(), std::process::id()));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if let Some(m) = mode {
+        opts.mode(m);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    {
+        use std::io::Write;
+        let mut f = opts.open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+    }
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+impl Store {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Store { dir: dir.into() }
+    }
+
+    /// The folder from `AC_CONFIG_DIR`, else `~/.config/agent-console`.
+    pub fn from_env() -> Self {
+        match std::env::var("AC_CONFIG_DIR") {
+            Ok(v) if !v.is_empty() => Store::new(v),
+            _ => Store::new(format!(
+                "{}/.config/agent-console",
+                std::env::var("HOME").unwrap_or_default()
+            )),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+    pub fn config_path(&self) -> PathBuf {
+        self.dir.join("config.json")
+    }
+    pub fn state_path(&self) -> PathBuf {
+        self.dir.join("state.json")
+    }
+    pub fn token_path(&self) -> PathBuf {
+        self.dir.join("token")
+    }
+
+    fn ensure_dir(&self) {
+        let mut b = fs::DirBuilder::new();
+        b.recursive(true);
+        #[cfg(unix)]
+        b.mode(0o700);
+        let _ = b.create(&self.dir);
+    }
+
+    pub fn load_config(&self) -> Config {
+        let def_root = desktop_dir();
+        let file: JsonMap<String, Value> = fs::read_to_string(self.config_path())
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| {
+                if let Value::Object(m) = v {
+                    Some(m)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default();
+        let roots: Vec<String> = match file.get("roots").and_then(Value::as_array) {
+            Some(a) if !a.is_empty() => a
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect(),
+            _ => vec![def_root],
+        };
+        // Keep string option values only.
+        let mut agents = std::collections::BTreeMap::new();
+        if let Some(Value::Object(m)) = file.get("agents") {
+            for (id, o) in m {
+                if let Value::Object(opts) = o {
+                    let kept = opts
+                        .iter()
+                        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                        .collect();
+                    agents.insert(id.clone(), kept);
+                }
+            }
+        }
+        let mut hosts: Vec<Host> = Vec::new();
+        if let Some(Value::Array(a)) = file.get("hosts") {
+            for h in a {
+                if let Ok(v) = validate_host(h)
+                    && !hosts.iter().any(|x| x.id == v.id)
+                {
+                    hosts.push(v);
+                }
+            }
+        }
+        let advisor_cwd = file
+            .get("advisorCwd")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_else(|| roots[0].clone());
+        let get = |k: &str| file.get(k).filter(|v| !v.is_null());
+        Config {
+            port: get("port")
+                .and_then(Value::as_u64)
+                .map_or(7878, |p| p as u16),
+            guard_patterns: get("guardPatterns")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default(),
+            templates: get("templates")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default(),
+            advisor_cwd,
+            hook_timeout_sec: get("hookTimeoutSec").and_then(Value::as_u64).unwrap_or(590),
+            advisor_digest_min: get("advisorDigestMin")
+                .and_then(Value::as_f64)
+                .unwrap_or(5.0),
+            agents: if agents.is_empty() {
+                None
+            } else {
+                Some(agents)
+            },
+            advisor_agent: file
+                .get("advisorAgent")
+                .and_then(Value::as_str)
+                .map(String::from),
+            default_worker_agent: file
+                .get("defaultWorkerAgent")
+                .and_then(Value::as_str)
+                .map(String::from),
+            hosts: if hosts.is_empty() { None } else { Some(hosts) },
+            roots,
+        }
+    }
+
+    /// Write the hosts into config.json. Keep the other keys.
+    pub fn save_hosts(&self, hosts: &[Host]) -> Result<()> {
+        self.ensure_dir();
+        let mut file: JsonMap<String, Value> = fs::read_to_string(self.config_path())
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| {
+                if let Value::Object(m) = v {
+                    Some(m)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        for h in hosts {
+            out.push(serde_json::to_value(validate_host(
+                &serde_json::to_value(h)?,
+            )?)?);
+        }
+        file.insert("hosts".into(), Value::Array(out));
+        write_atomic(
+            &self.config_path(),
+            &serde_json::to_string_pretty(&Value::Object(file))?,
+            Some(0o600),
+        )
+    }
+
+    pub fn load_state(&self) -> State {
+        let p = self.state_path();
+        if !p.exists() {
+            return empty_state();
+        }
+        let parsed = fs::read_to_string(&p)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|mut v| {
+                // Old state files use claudeSessionId. Move it to sessionId.
+                if let Some(ws) = v.get_mut("workers").and_then(Value::as_array_mut) {
+                    for w in ws {
+                        if let Some(o) = w.as_object_mut()
+                            && let Some(old) = o.remove("claudeSessionId")
+                        {
+                            let has = o.get("sessionId").is_some_and(|s| {
+                                s.as_str().is_none_or(|x| !x.is_empty()) && !s.is_null()
+                            });
+                            if !has && !old.is_null() {
+                                o.insert("sessionId".into(), old);
+                            }
+                        }
+                    }
+                }
+                serde_json::from_value::<State>(v).ok()
+            });
+        match parsed {
+            Some(s) => s,
+            None => {
+                let ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                let _ = fs::rename(&p, format!("{}.bad-{ms}", p.display()));
+                empty_state()
+            }
+        }
+    }
+
+    pub fn save_state(&self, s: &State) {
+        self.ensure_dir();
+        let mut out = s.clone();
+        if out.activity.len() > ACTIVITY_MAX {
+            out.activity.drain(..s.activity.len() - ACTIVITY_MAX);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(&out) {
+            let _ = write_atomic(&self.state_path(), &text, None);
+        }
+    }
+
+    fn write_token(&self) -> String {
+        self.ensure_dir();
+        let mut b = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut b);
+        let t: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        let _ = fs::write(self.token_path(), &t);
+        #[cfg(unix)]
+        let _ = fs::set_permissions(self.token_path(), fs::Permissions::from_mode(0o600));
+        t
+    }
+
+    pub fn get_token(&self) -> String {
+        if let Ok(t) = fs::read_to_string(self.token_path()) {
+            let t = t.trim();
+            if t.len() == 64 && t.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
+                return t.to_string();
+            }
+        }
+        self.write_token()
+    }
+
+    pub fn rotate_token(&self) -> String {
+        self.write_token()
+    }
+}
