@@ -97,6 +97,10 @@ pub struct ConsoleApp {
     theme: Theme,
     handle: FocusHandle,
     pub last_error: Option<String>,
+    /// The start error of the console server (Electrobun error page). Retry clears it.
+    pub start_error: Option<String>,
+    /// The number of open needs, for the tray title.
+    pub needs_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ep: Endpoint,
     /// The command bar input.
     cmd: Entity<TextInput>,
@@ -156,6 +160,8 @@ impl ConsoleApp {
             theme: theme::dark(),
             handle: cx.focus_handle(),
             last_error: None,
+            start_error: None,
+            needs_count: Default::default(),
             ep,
             cmd,
             answers: HashMap::new(),
@@ -164,6 +170,17 @@ impl ConsoleApp {
 
     /// One event from the client thread.
     pub fn on_event(&mut self, ev: ClientEvent, cx: &mut Context<Self>) {
+        self.on_event_inner(ev, cx);
+        self.needs_count.store(
+            self.console.needs.len(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    fn on_event_inner(&mut self, ev: ClientEvent, cx: &mut Context<Self>) {
+        if matches!(ev, ClientEvent::Connection(ConnState::Up)) {
+            self.start_error = None;
+        }
         match ev {
             ClientEvent::State(e) => match self.console.apply(e) {
                 Changed::All => {
@@ -993,10 +1010,11 @@ impl ConsoleApp {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
             .on_scroll(cx.listener(Self::on_wheel))
             .children(boxes)
-            .when(empty, |d| {
-                d.child(div().p_4().text_color(t.muted).child(match self.conn {
-                    ConnState::Up => "No workers yet.",
-                    ConnState::Reconnecting => "Connecting to the console…",
+            .when(empty || self.start_error.is_some(), |d| {
+                d.child(div().p_4().text_color(t.muted).child(match (&self.start_error, self.conn) {
+                    (Some(e), _) => format!("Agent Console could not start. {e} Fix it, then use Retry in the tray menu."),
+                    (None, ConnState::Up) => "No workers yet.".into(),
+                    (None, ConnState::Reconnecting) => "Connecting to the console…".into(),
                 }))
             })
             .into_any_element()

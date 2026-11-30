@@ -1,0 +1,76 @@
+use std::path::{Path, PathBuf};
+
+use ac_ui::shell::{Frame, console_bin, load_frame, save_frame, tray_title};
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ac-shell-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d.join(name)
+}
+
+#[test]
+fn frame_default_when_missing() {
+    assert_eq!(
+        load_frame(&tmp("none.json")),
+        Frame {
+            x: 80.,
+            y: 60.,
+            width: 1400.,
+            height: 900.
+        }
+    );
+}
+
+#[test]
+fn frame_too_small_is_refused() {
+    let p = tmp("small.json");
+    std::fs::write(&p, r#"{"x":0,"y":0,"width":300,"height":200}"#).unwrap();
+    assert_eq!(load_frame(&p), Frame::default());
+}
+
+#[test]
+fn frame_round_trip() {
+    let p = tmp("rt.json");
+    let f = Frame {
+        x: 10.,
+        y: 20.,
+        width: 800.,
+        height: 600.,
+    };
+    assert!(save_frame(&p, &f), "first save writes");
+    assert!(!save_frame(&p, &f), "same frame: no write");
+    assert_eq!(load_frame(&p), f);
+}
+
+#[test]
+fn console_bin_order() {
+    let home = Path::new("/h");
+    let path = Some("/usr/bin:/opt/x".to_string());
+    let all = |_: &Path| true;
+    // AGENT_CONSOLE_BIN wins.
+    assert_eq!(
+        console_bin(Some("/e/ac"), path.clone(), home, all),
+        Some(PathBuf::from("/e/ac"))
+    );
+    // Then PATH.
+    let on_path = |p: &Path| {
+        p == Path::new("/opt/x/agent-console") || p == Path::new("/h/.local/bin/agent-console")
+    };
+    assert_eq!(
+        console_bin(None, path.clone(), home, on_path),
+        Some(PathBuf::from("/opt/x/agent-console"))
+    );
+    // Then ~/.local/bin.
+    let local = |p: &Path| p == Path::new("/h/.local/bin/agent-console");
+    assert_eq!(
+        console_bin(None, path.clone(), home, local),
+        Some(PathBuf::from("/h/.local/bin/agent-console"))
+    );
+    assert_eq!(console_bin(None, path, home, |_| false), None);
+}
+
+#[test]
+fn tray_badge_counts_needs() {
+    assert_eq!(tray_title(0), "Agent Console");
+    assert_eq!(tray_title(3), "Agent Console (3)");
+}
