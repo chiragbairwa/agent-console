@@ -55,15 +55,9 @@ function resumeArgs(w: Worker, has: (sessionId: string) => boolean): string[] {
 
 export interface SessionFiles { settingsPath: string; mcpPath: string; env: Record<string, string>; args: string[] }
 
-const ASK_JSON = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask',
-  permissionDecisionReason: 'Agent Console is not running, so a guarded command cannot be checked' } });
 /** Post the hook input (stdin) to the console. Always exit 0: a missing console must not stop Claude. */
 export const CURL_POST = (event: string) =>
   `curl -s -o /dev/null --max-time 5 -H "x-ac-token: $AC_TOKEN" -H "x-ac-id: $AC_ID" -H 'content-type: application/json' --data-binary @- "$AC_URL/hook/${event}" || true`;
-/** curl, not the console binary: a few MB for a few ms. Exit 0 with no output when the console answers.
- *  A console that is down refuses the connection at once. A busy machine can make a running console
- *  slow for some seconds: that is not "down", so the total limit is 8 s (connect: 2 s). */
-export const BASH_FAILSAFE = `curl -s -o /dev/null --connect-timeout 2 --max-time 8 -H "x-ac-token: $AC_TOKEN" "$AC_URL/api/health" || printf '%s\\n' '${ASK_JSON}'`;
 
 /** The user's OTel attrs from ~/.claude/settings.json env (read only), else the process env. */
 export function readInheritedOtelAttrs(): string {
@@ -87,9 +81,8 @@ export function sessionFiles(w: Worker, _cfg: Config, o: SessionOpts): SessionFi
   const hooks: Record<string, unknown[]> = Object.fromEntries(HOOK_EVENTS.map(ev => [ev, [{
     hooks: [{ type: 'http', url: `${o.url}/hook/${ev}`, headers, timeout: ev === 'PreToolUse' ? 600 : 10 }],
   }]]));
-  // Fail-safe for the guard: when the console is down, the HTTP hook fails and Claude goes on.
-  // So Bash also gets this small check: no answer from the console → "ask" in the terminal.
-  hooks.PreToolUse!.push({ matcher: 'Bash', hooks: [{ type: 'command', command: BASH_FAILSAFE, timeout: 10 }] });
+  // No Bash fail-safe command: it asked on every Bash command when the session had no AC_* env
+  // (a manual relaunch) or when a busy console was slow. The HTTP PreToolUse hook is the guard.
   // Claude Code skips HTTP hooks on SessionStart, so this one event posts its input with curl.
   hooks.SessionStart = [{ hooks: [{ type: 'command', command: CURL_POST('SessionStart'), timeout: 10 }] }];
   const settings = { env: { OTEL_RESOURCE_ATTRIBUTES: inherited ? `${inherited},${ours}` : ours }, hooks };

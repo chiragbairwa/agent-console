@@ -280,7 +280,7 @@ Click **Open Shell** on a connected host. A shell box opens a plain login shell 
 
 ### When the connection drops
 
-The remote workers keep running in tmux. Their boxes show `Host offline`. The console reconnects on its own. When the laptop sleeps, the hooks of the remote workers fail fast. The Bash fail-safe then asks in the terminal.
+The remote workers keep running in tmux. Their boxes show `Host offline`. The console reconnects on its own. When the laptop sleeps, the hooks of the remote workers fail fast. The guard cannot check a command while the console does not answer.
 
 ### Known limits of remote hosts
 
@@ -326,9 +326,9 @@ The remote workers keep running in tmux. Their boxes show `Host offline`. The co
 - **Per-session files:** `~/.config/agent-console/sessions/<id>/`. They hold the hooks and the MCP config, and they are passed with `--settings` and `--mcp-config`. Your global `~/.claude/settings.json` is never changed. The global hooks, env and MCP servers still apply (tested).
 - **Which window opens:** when the desktop app is installed, `agent-console` and `agent-console open` open it, and never a browser. Without it, or with `open --browser`, the browser app window opens.
 - **App window:** the console opens in its own window (`--app`) of Chrome, Edge, Chromium or Brave, with no tabs and no address bar. When that browser already runs, the window shares its processes, so it costs about the same memory as a tab. With no Chromium browser, it opens a normal tab. WSL uses Edge on the Windows side. On macOS and Windows you can also use the browser menu: Install Agent Console.
-- **HTTP hooks:** Claude Code posts each hook event to `http://127.0.0.1:<port>/hook/<Event>`. No process starts for a hook. Two small `curl` commands remain:
+- **HTTP hooks:** Claude Code posts each hook event to `http://127.0.0.1:<port>/hook/<Event>`. No process starts for a hook. One small `curl` command remains:
   - `SessionStart`, because Claude Code skips HTTP hooks on that event.
-  - A Bash fail-safe. When the console does not answer, every Bash command asks in the terminal, so a guarded command cannot slip through. This is stricter than before: earlier only guarded commands asked.
+  - There is no Bash fail-safe. When the console does not answer, the HTTP guard hook fails and Claude Code runs the command. A guarded command is not checked while the console is down.
   - Sessions started before this change keep the old `agent-console hook` commands until you restart them.
 - **MCP over HTTP:** each session reaches the console tools at `http://127.0.0.1:<port>/mcp` with its token and id in headers. No helper process runs for each session. A session started before this change keeps its old `agent-console mcp` helper until you restart it (⋯ → Restart (Resume)).
 - **OTel:** every session adds `agent.role`, `agent.name` and `agent.repo` to your existing `OTEL_RESOURCE_ATTRIBUTES`.
