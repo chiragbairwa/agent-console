@@ -46,6 +46,7 @@ pub enum ClientEvent {
 
 #[derive(Clone, Debug)]
 pub enum Command {
+    /// Open the terminal socket of a worker. `cols` 0 sends no resize.
     SubscribeTerm {
         id: String,
         cols: u16,
@@ -117,7 +118,10 @@ async fn run(ep: Endpoint, cmds: Receiver<Command>, events: Sender<ClientEvent>)
                     continue;
                 }
                 let (tx, rx) = mpsc::unbounded_channel();
-                let _ = tx.send(resize_msg(cols, rows));
+                // cols 0 = keep the PTY size (a box without a saved size sends no resize).
+                if cols > 0 && rows > 0 {
+                    let _ = tx.send(resize_msg(cols, rows));
+                }
                 terms.insert(id.clone(), tx);
                 tokio::spawn(term_loop(ep.clone(), id, rx, events.clone()));
             }
