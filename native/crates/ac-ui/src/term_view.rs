@@ -134,8 +134,8 @@ pub fn row_runs(
     let mut text = String::new();
     let mut runs: Vec<TextRun> = Vec::new();
     let mut last: Option<(Rgb, Rgb, bool, bool, bool)> = None;
-    for (col, mut c) in cells.enumerate() {
-        if cursor_col == Some(col as u16) {
+    for mut c in cells {
+        if cursor_col == Some(c.col) {
             std::mem::swap(&mut c.fg, &mut c.bg);
         }
         let ch = if c.ch == '\0' { ' ' } else { c.ch };
@@ -178,7 +178,7 @@ impl Render for TermView {
         let lh: Pixels = px(self.line_height());
         let (ccol, crow) = self.grid.cursor();
         let rows = (0..self.grid.rows()).map(|r| {
-            let cursor = (r == crow).then_some(ccol);
+            let cursor = (r == crow && self.grid.cursor_visible()).then_some(ccol);
             let (text, runs) = row_runs(self.grid.cells(r), cursor, &base);
             div()
                 .h(lh)

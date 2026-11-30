@@ -162,13 +162,13 @@ pub fn resize_msg(cols: u16, rows: u16) -> Message {
 }
 
 async fn state_loop(ep: Endpoint, events: Sender<ClientEvent>) {
-    let mut up = false;
+    let mut down_sent = false;
     loop {
         if events.is_closed() {
             return;
         }
         if let Ok((ws, _)) = tokio_tungstenite::connect_async(request(&ep, "/ws/state")).await {
-            up = true;
+            down_sent = false;
             if events
                 .send(ClientEvent::Connection(ConnState::Up))
                 .await
@@ -191,8 +191,9 @@ async fn state_loop(ep: Endpoint, events: Sender<ClientEvent>) {
                 }
             }
         }
-        if up || !events.is_closed() {
-            up = false;
+        // Report Reconnecting once after each Up (and once at the first failed start).
+        if !down_sent {
+            down_sent = true;
             if events
                 .send(ClientEvent::Connection(ConnState::Reconnecting))
                 .await
@@ -214,7 +215,7 @@ async fn term_loop(
     let Ok((ws, _)) =
         tokio_tungstenite::connect_async(request(&ep, &format!("/ws/term/{id}"))).await
     else {
-        let _ = events.send(ClientEvent::TermClosed { id }).await;
+        closed(&id, &out, &events).await;
         return;
     };
     let (mut write, mut read) = ws.split();
@@ -243,5 +244,16 @@ async fn term_loop(
             },
         }
     }
-    let _ = events.send(ClientEvent::TermClosed { id }).await;
+    closed(&id, &out, &events).await;
+}
+
+/// Send `TermClosed` only when the server or the network ended the socket.
+/// After an Unsubscribe the runtime drops the sender, so `out` is closed: then a
+/// newer subscription of the same id may run, and a `TermClosed` would be stale.
+async fn closed(id: &str, out: &mpsc::UnboundedReceiver<Message>, events: &Sender<ClientEvent>) {
+    if !out.is_closed() {
+        let _ = events
+            .send(ClientEvent::TermClosed { id: id.to_string() })
+            .await;
+    }
 }
