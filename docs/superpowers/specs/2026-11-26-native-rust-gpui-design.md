@@ -120,3 +120,21 @@ The phase 1 target is 200 MB or less. The current app uses 513 MB at 6 workers.
 Separate release line: the native app has its own version (`native/Cargo.toml`), its own tags (`native-vX.Y.Z`) and its own workflow (`native-release.yml`, pre-release only). The current app and its `v*` releases do not change.
 
 Gate: the user said go on 2026-11-30.
+
+## Phase 1 result
+
+Date: 2026-11-30. Branch `native-gpui`, release `native-v0.2.0`. The native app is a client of the Bun server.
+
+Measured with `native/scripts/measure.sh` on the Linux release build. The workers ran a stub agent. Each streaming worker printed about 200 lines/s in tmux.
+
+| Case | App PSS | App CPU | Target |
+|---|---|---|---|
+| Idle, 3 tiles | 105 MB | 0.0% | — |
+| 6 streaming workers | 96.8 MB | 2.2% of one core | 200 MB or less, 30% or less |
+| 30 workers (6 streaming), all on screen | 110.5 MB | 3.5% of one core | below 100% of one core |
+
+Done in phase 1: canvas with live tiles (move, resize, pan, zoom, Fit All, keys), focus terminal (history, paste, details, Interrupt, VS Code, Stop/Resume), Needs You (Allow, Deny, Answer, Open), command bar, Selection, Activity, tray, one running copy, window frame, server start.
+
+Not in phase 1: plan Task 12 (the CLI opens the native app). It changes the current app, so it waits until `native-gpui` merges. The Electrobun app stays.
+
+Gate: phase 2 (Rust core) starts under the user's goal of a full migration (2026-11-30).
