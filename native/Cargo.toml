@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ac-term", "crates/ac-client", "crates/ac-ui"]
+members = ["crates/ac-term", "crates/ac-client", "crates/ac-ui", "crates/ac-core", "crates/ac-server", "crates/ac-cli"]
 
 [workspace.package]
 version = "0.2.0"
