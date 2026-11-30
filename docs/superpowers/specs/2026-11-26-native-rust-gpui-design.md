@@ -96,3 +96,27 @@ tmux has no native Windows build. Workers on Windows run in WSL tmux or on a rem
 | No GPUI docs. | Read the Zed `crates/terminal_view` source as the reference for a terminal view. |
 | The contract drifts while two servers exist (phase 2). | One contract test suite, run against both servers in CI. |
 | Rust is not on the build machine. | Phase 0 task 1 installs `rustup` after user OK. |
+
+## Phase 0 result
+
+Date: 2026-11-30. Branch `native-gpui`. GPUI and `alacritty_terminal` from Zed commit `cd585371e8`, Rust 1.100.0.
+
+| Check | Result |
+|---|---|
+| Build on Linux (Ubuntu, GNOME Wayland, Intel Vulkan) | Pass. Release binary 44 MB. |
+| Live terminal of a worker from the Bun server | Pass. The user checked the text, the keys and the resize on 2026-11-30. |
+| Contract tests (fixtures, reconnect, term sockets) | Pass. 22 tests, plus 2 live tests against the Bun server. |
+| macOS and Windows | Not run. CI builds them after the first push of `native-gpui`. |
+
+Measured with `native/scripts/measure.sh` on the Linux release build, 1 worker:
+
+| State | PSS | CPU |
+|---|---|---|
+| Idle | 79.5 MB | 0.3% of one core |
+| Streaming, about 800 lines/s | 81.6 MB | 16.7% of one core |
+
+The phase 1 target is 200 MB or less. The current app uses 513 MB at 6 workers.
+
+Separate release line: the native app has its own version (`native/Cargo.toml`), its own tags (`native-vX.Y.Z`) and its own workflow (`native-release.yml`, pre-release only). The current app and its `v*` releases do not change.
+
+Gate: the user said go on 2026-11-30.
