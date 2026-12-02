@@ -2042,3 +2042,31 @@ async fn file_viewer_routes_the_view_token_does_not_open_the_console_api() {
         403
     );
 }
+
+#[tokio::test]
+async fn state_snapshots_report_the_embedded_page_version() {
+    let version = ac_server::web_assets::WEB_VERSION;
+    let bundle = ac_server::web_assets::WEB_ASSETS
+        .iter()
+        .find(|(name, _, _)| name.ends_with(".js"))
+        .unwrap()
+        .2;
+    assert!(
+        std::str::from_utf8(bundle)
+            .unwrap()
+            .contains(&format!(r#""{version}""#))
+    );
+
+    let c = setup().await;
+    let response = get(&c.base, "/api/state", &[AUTH]).await;
+    assert_eq!(response.json()["version"], version, "HTTP snapshot");
+    let mut ws = ws_connect(c.server.port(), &format!("/ws/state?token={TOKEN}")).await;
+    let response = tokio::time::timeout(Duration::from_secs(2), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let event: Value = serde_json::from_str(response.to_text().unwrap()).unwrap();
+    assert_eq!(event["t"], "snapshot");
+    assert_eq!(event["version"], version, "WebSocket snapshot");
+}
