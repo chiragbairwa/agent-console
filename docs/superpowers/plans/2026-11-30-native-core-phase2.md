@@ -30,7 +30,7 @@
 - B1 to B3: ported and committed, with their tests (`ac-core`: 517 tests at the B3 commit `f772b11`).
 - B4: ported and committed: `pty`, `hookserver` and `mcp` (`ee94ffc`); server routes, `serve`, `cli`, `open` and `appwindow` (`7b75016`). The workspace check passes: 849 tests passed, 2 live tests ignored.
 - No batch release is made yet. The last native tag is `native-v0.2.0` (phase 1).
-- The whole-batch review is not done for B1 to B4.
+- Whole-batch review of B1 to B4: done by Codex on 2026-12-02 (`docs/superpowers/reviews/2026-12-02-codex-phase2-b1-b4.md`). 7 findings are fixed. The concurrency findings (#2, #6, #8, #10, #11) are open before B6.
 - Native UI views from the web UI are committed in `e9c50e5` (toolbar, lanes, flow, links, menus, dialogs, add_worker, files_view, hosts_ui, kpis, restore). This plan does not list them.
 
 ## Batches
