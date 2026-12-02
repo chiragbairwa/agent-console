@@ -33,9 +33,9 @@ use ac_core::viewer::{
 };
 use ac_core::workers::{NeedDecision, Registry, SpawnInput, WorktreeInput};
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRequestParts, Query, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, Request, StatusCode, Uri};
 use axum::response::Response;
@@ -46,7 +46,7 @@ use tokio::task::JoinHandle;
 
 use crate::appwindow::{ICON_SVG, manifest};
 use crate::hookserver::{HookBody, handle_hook};
-use crate::mcp::{HttpReply, check_post_headers, handle_mcp_http, http_other_method};
+use crate::mcp::{HttpReply, check_post_headers, handle_mcp_http, http_error, http_other_method};
 use crate::pty::{PtyHub, SinkMsg};
 use crate::web_assets::WEB_ASSETS;
 
@@ -195,6 +195,7 @@ pub async fn start_server(o: ServerOpts) -> anyhow::Result<ServerHandle> {
 
 const JSON_TYPE: &str = "application/json;charset=utf-8";
 const TEXT_TYPE: &str = "text/plain;charset=utf-8";
+const REQUEST_BODY_LIMIT: usize = 4 * 1024 * 1024;
 
 fn reply(status: u16, headers: &[(&str, &str)], body: impl Into<Body>) -> Response {
     let mut b = Response::builder().status(StatusCode::from_u16(status).unwrap_or(StatusCode::OK));
@@ -227,6 +228,25 @@ fn http_reply(r: HttpReply) -> Response {
         b = b.header(k, v);
     }
     b.body(Body::from(body)).unwrap()
+}
+
+async fn request_body(parts: Parts, body: Body) -> Result<Bytes, StatusCode> {
+    if header(&parts.headers, "content-length")
+        .and_then(|length| length.parse::<u64>().ok())
+        .is_some_and(|length| length > REQUEST_BODY_LIMIT as u64)
+    {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let mut req = Request::from_parts(parts, body);
+    DefaultBodyLimit::max(REQUEST_BODY_LIMIT).apply(&mut req);
+    Bytes::from_request(req, &()).await.map_err(|e| e.status())
+}
+
+async fn json_body(parts: Parts, body: Body) -> Result<Value, StatusCode> {
+    match request_body(parts, body).await {
+        Err(StatusCode::PAYLOAD_TOO_LARGE) => Err(StatusCode::PAYLOAD_TOO_LARGE),
+        body => Ok(serde_json::from_slice(&body.unwrap_or_default()).unwrap_or_else(|_| json!({}))),
+    }
 }
 
 fn to_value<T: serde::Serialize>(v: &T) -> Value {
@@ -577,11 +597,11 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         };
     }
     if path.starts_with("/api/") {
-        let bytes = axum::body::to_bytes(body, usize::MAX)
-            .await
-            .unwrap_or_default();
-        let body_json: Value = if method == Method::POST {
-            serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}))
+        let body_json = if method == Method::POST {
+            match json_body(parts, body).await {
+                Ok(v) => v,
+                Err(status) => return err_json(status.as_u16(), "Request body too large"),
+            }
         } else {
             json!({})
         };
@@ -597,17 +617,18 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         && !ev.is_empty()
         && ev.chars().all(|c| c.is_ascii_alphabetic())
     {
-        let bytes = axum::body::to_bytes(body, usize::MAX)
-            .await
-            .unwrap_or_default();
-        let payload: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
+        let id = header(&parts.headers, "x-ac-id").unwrap_or("").to_string();
+        let payload = match json_body(parts, body).await {
+            Ok(v) => v,
+            Err(status) => return err_json(status.as_u16(), "Request body too large"),
+        };
         let cfg = app.cfg.lock().unwrap().clone();
         let r = handle_hook(
             &app.reg,
             &cfg,
             HookBody {
                 event: ev.to_string(),
-                id: header(&parts.headers, "x-ac-id").unwrap_or("").to_string(),
+                id,
                 payload,
             },
         )
@@ -633,9 +654,18 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         ) {
             return http_reply(r);
         }
-        let bytes = axum::body::to_bytes(body, usize::MAX)
-            .await
-            .unwrap_or_default();
+        let bytes = match request_body(parts, body).await {
+            Err(StatusCode::PAYLOAD_TOO_LARGE) => {
+                return http_reply(http_error(
+                    413,
+                    -32000,
+                    &format!(
+                        "Payload Too Large: Request body must not exceed {REQUEST_BODY_LIMIT} bytes"
+                    ),
+                ));
+            }
+            body => body.unwrap_or_default(),
+        };
         return http_reply(handle_mcp_http(&app.reg, &id, &bytes).await);
     }
     err_json(404, "not found")
