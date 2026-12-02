@@ -25,13 +25,34 @@
 - Checks before each commit, in `native/`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`. Builds use `-j 2`: other programs run on this machine.
 - Prose: Simplified Technical English.
 
+## Status (2026-12-02)
+
+- B1 to B3: ported and committed, with their tests (`ac-core`: 517 tests at the B3 commit `f772b11`).
+- B4: ported and committed: `pty`, `hookserver` and `mcp` (`ee94ffc`); server routes, `serve`, `cli`, `open` and `appwindow` (`7b75016`). The workspace check passes: 849 tests passed, 2 live tests ignored.
+- No batch release is made yet. The last native tag is `native-v0.2.0` (phase 1).
+- The whole-batch review is not done for B1 to B4.
+- Native UI views from the web UI are committed in `e9c50e5` (toolbar, lanes, flow, links, menus, dialogs, add_worker, files_view, hosts_ui, kpis, restore). This plan does not list them.
+
 ## Batches
 
-- [ ] **B1 (L1 pure):** version, shq, slug, guard, paths (config, dirs of the OS), store, steps, chatlist, docpath, digest, dirs, repos, branches, hosts.
-- [ ] **B2 (L2 processes):** tmux, ssh, remotefs, hostcheck, external, agents (types, claude, codex, index), sessionfiles, viewer, hook (the CLI hook command).
-- [ ] **B3 (L3 registry):** hostpool, workers, advisor, tools, sendtohost, doctor.
-- [ ] **B4 (L4 server):** pty hub, hookserver, mcp, server routes, serve, cli, open, appwindow.
+- [~] **B1 (L1 pure):** version, shq, slug, guard, paths (config, dirs of the OS), store, steps, chatlist, docpath, digest, dirs, repos, branches, hosts.
+  - [x] Port with tests: commit `b219055` (117 tests).
+  - [ ] Whole-batch review and native release.
+- [~] **B2 (L2 processes):** tmux, ssh, remotefs, hostcheck, external, agents (types, claude, codex, index), sessionfiles, viewer, hook (the CLI hook command).
+  - [x] Port with tests: commits `bf510a9`, `ef2788d`, `ffbdbe7` (`ac-core`: 290 tests).
+  - [x] The CLI `hook` command: `ac-core/src/hook.rs`, and the `hook` entry in `ac-cli/src/cli.rs` (`7b75016`).
+  - [ ] Whole-batch review and native release.
+- [~] **B3 (L3 registry):** hostpool, workers, advisor, tools, sendtohost, doctor.
+  - [x] Port with tests: commits `fcbd402`, `f772b11` (`ac-core`: 517 tests).
+  - [ ] Whole-batch review and native release.
+- [~] **B4 (L4 server):** pty hub, hookserver, mcp, server routes, serve, cli, open, appwindow.
+  - [x] pty hub, hookserver, mcp: commit `ee94ffc` (pty 5, hookserver 24, mcp 30 tests).
+  - [x] Server routes (`ac-server/src/routes.rs`), `serve.rs`, `web_assets.rs`, `appwindow.rs`, `ac-server/tests/server.rs`: commit `7b75016` (server 84 tests).
+  - [x] `ac-cli`: `cli.rs`, `lib.rs`, `open.rs`, `tests/appwindow.rs`: commit `7b75016`.
+  - [ ] Whole-batch review and native release.
 - [ ] **B5 (contract):** run `tests/e2e.test.ts` and the native `ac-client` live tests against the Rust binary. The web UI works on the Rust server (manual check).
+  - Ready to start: B4 is committed.
 - [ ] **B6 (switch):** the native app starts the Rust core in its own process (spec section 4). Measure phase 2 targets (120 MB, 15% CPU at 6 workers).
+  - Blocked by: B5.
 
 Each batch ends with a whole-batch review and a native release (`native-vX.Y.0`).

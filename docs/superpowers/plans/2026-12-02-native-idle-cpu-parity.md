@@ -16,6 +16,13 @@ This note lists the same rules for the native GPUI app on `native-gpui`. Use it 
 
 Measured on the old build (2026-12-02): the blink kept WebKit at about 60 frames each second. The load was about 125 % to 148 % of one core. With the animation off (reduced motion), the load was about 27 %.
 
+## Status (2026-12-02)
+
+- [x] Rule 1: no endless animation. `ac-ui` has no `with_animation`. The status dot is static.
+- [ ] Rule 2: cursor blink only with focus. The native terminal has no blink now. Apply the rule when a blink is added.
+- [ ] Rule 3: notify only on a real change. `Changed` in `ac-client/src/model.rs` has no `None` variant yet.
+- [ ] Rule 4: measure idle CPU before the next native release.
+
 ## Rules for the native UI
 
 ### Rule 1: No endless animation (matches web fixes 1 and 2)

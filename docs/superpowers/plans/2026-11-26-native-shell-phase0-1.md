@@ -10,6 +10,14 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-26-native-rust-gpui-design.md`
 
+## Status (2026-12-02)
+
+- Phase 0: done. Released as `native-v0.1.0`. The user said go on 2026-11-30.
+- Phase 1: done. Released as `native-v0.2.0`. Numbers are in `## Phase 1 result` of the spec.
+- Open: macOS and Windows manual checks, Task 12, and the `v0.6.0` steps of Task 13. All wait for the merge of `native-gpui`.
+- Version note: the native version started at `0.1.0` on its own line, not `0.5.0` as Global Constraints says.
+- Next work: `docs/superpowers/plans/2026-11-30-native-core-phase2.md`.
+
 ## Global Constraints
 
 - GPUI dependency: `gpui = { git = "https://github.com/zed-industries/zed", rev = "<full 40-char sha of cd585371e8>" }`. Do not use the crates.io `gpui`.
@@ -46,13 +54,13 @@
 **Interfaces:**
 - Produces: binary `agent-console-desktop` that opens one window titled `Agent Console`.
 
-- [ ] **Step 1:** Ask the user before installing Rust. Then run `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`. Expect `cargo --version` to print a version.
-- [ ] **Step 2:** Get the full sha: `git ls-remote https://github.com/zed-industries/zed | rg cd585371e8`. If the short sha is not a ref tip, use `gh api repos/zed-industries/zed/commits/cd585371e8 --jq .sha`.
-- [ ] **Step 3:** Write the workspace with `[workspace.package] version = "0.5.0"`, the three crates and the pinned `gpui`. On Linux, install the GPUI build packages listed in Zed `script/linux` (Vulkan, Wayland, X11, xkbcommon, fontconfig).
-- [ ] **Step 4:** `main.rs` opens one GPUI window, title `Agent Console`, frame from the default in Global Constraints.
-- [ ] **Step 5:** Run `cargo run -p ac-ui`. Expect: a window opens and closes with no error in the log.
-- [ ] **Step 6:** `native.yml`: on pull requests that change `native/**`, run `cargo build -p ac-ui --release` and `cargo test --workspace` on `ubuntu-latest`, `macos-latest`, `windows-latest`.
-- [ ] **Step 7:** Commit `chore(native): add Rust workspace with pinned GPUI`.
+- [x] **Step 1:** Ask the user before installing Rust. Then run `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`. Expect `cargo --version` to print a version.
+- [x] **Step 2:** Get the full sha: `git ls-remote https://github.com/zed-industries/zed | rg cd585371e8`. If the short sha is not a ref tip, use `gh api repos/zed-industries/zed/commits/cd585371e8 --jq .sha`.
+- [x] **Step 3:** Write the workspace with `[workspace.package] version = "0.5.0"`, the three crates and the pinned `gpui`. On Linux, install the GPUI build packages listed in Zed `script/linux` (Vulkan, Wayland, X11, xkbcommon, fontconfig).
+- [x] **Step 4:** `main.rs` opens one GPUI window, title `Agent Console`, frame from the default in Global Constraints.
+- [x] **Step 5:** Run `cargo run -p ac-ui`. Expect: a window opens and closes with no error in the log.
+- [x] **Step 6:** `native.yml`: on pull requests that change `native/**`, run `cargo build -p ac-ui --release` and `cargo test --workspace` on `ubuntu-latest`, `macos-latest`, `windows-latest`.
+- [x] **Step 7:** Commit `chore(native): add Rust workspace with pinned GPUI`.
 
 ### Task 2: `ac-term` terminal grid
 
@@ -71,7 +79,7 @@
   - `pub fn cursor(&self) -> (u16, u16)`
   - `pub fn history_len(&self) -> usize`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn plain_text() { let mut g = TermGrid::new(20, 5, 100); g.feed(b"hello\r\nworld"); assert_eq!(g.row_text(0), "hello"); assert_eq!(g.row_text(1), "world"); assert_eq!(g.cursor(), (5, 1)); }
@@ -82,10 +90,10 @@
 #[test] fn resize_keeps_text() { let mut g = TermGrid::new(20, 5, 100); g.feed(b"abc"); g.resize(40, 10); assert_eq!(g.row_text(0), "abc"); }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p ac-term`. Expect: FAIL, `TermGrid` not found.
-- [ ] **Step 3:** Implement `TermGrid` on `alacritty_terminal::Term` with a `vte::ansi::Processor`. Map damage from `Term::damage()`.
-- [ ] **Step 4:** Run `cargo test -p ac-term`. Expect: 6 passed.
-- [ ] **Step 5:** Commit `feat(native): add terminal grid on alacritty_terminal`.
+- [x] **Step 2:** Run `cargo test -p ac-term`. Expect: FAIL, `TermGrid` not found.
+- [x] **Step 3:** Implement `TermGrid` on `alacritty_terminal::Term` with a `vte::ansi::Processor`. Map damage from `Term::damage()`.
+- [x] **Step 4:** Run `cargo test -p ac-term`. Expect: 6 passed.
+- [x] **Step 5:** Commit `feat(native): add terminal grid on alacritty_terminal`.
 
 ### Task 3: `ac-client` contract types and connections
 
@@ -105,8 +113,8 @@
   - `pub fn start(ep: Endpoint) -> (async_channel::Sender<Command>, async_channel::Receiver<ClientEvent>)` — spawns one thread with a tokio runtime.
 - Wire rules: term input is a binary frame. Resize is the text frame `{"resize":[cols,rows]}`. Typing is the text frame `{"typing":1}`. Reconnect `/ws/state` every 2 s while down.
 
-- [ ] **Step 1:** Write `fixtures.ts` and run `bun native/scripts/fixtures.ts`. Expect: 11 JSON files in `tests/fixtures/`.
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 1:** Write `fixtures.ts` and run `bun native/scripts/fixtures.ts`. Expect: 11 JSON files in `tests/fixtures/`.
+- [x] **Step 2: Write the failing tests**
 
 ```rust
 #[test] fn every_fixture_parses() { for f in fixture_files() { serde_json::from_str::<StateEvent>(&read(f)).unwrap(); } }
@@ -122,10 +130,10 @@
 #[test] #[ignore] fn client_reconnects_after_server_restart() { /* kill server, expect Connection(Reconnecting); start it, expect Connection(Up) then Snapshot within 5 s */ }
 ```
 
-- [ ] **Step 3:** Run `cargo test -p ac-client`. Expect: FAIL, types not found.
-- [ ] **Step 4:** Implement the types, `Endpoint`, `Rest` and `start`.
-- [ ] **Step 5:** Run `cargo test -p ac-client` and `AC_TEST_LIVE=1 cargo test -p ac-client -- --ignored`. Expect: all pass.
-- [ ] **Step 6:** Commit `feat(native): add console client for the HTTP and WebSocket contract`.
+- [x] **Step 3:** Run `cargo test -p ac-client`. Expect: FAIL, types not found.
+- [x] **Step 4:** Implement the types, `Endpoint`, `Rest` and `start`.
+- [x] **Step 5:** Run `cargo test -p ac-client` and `AC_TEST_LIVE=1 cargo test -p ac-client -- --ignored`. Expect: all pass.
+- [x] **Step 6:** Commit `feat(native): add console client for the HTTP and WebSocket contract`.
 
 ### Task 4: Spike view and measurement (phase 0 gate)
 
@@ -141,7 +149,7 @@
   - `pub fn encode_key(k: &gpui::Keystroke, app_cursor: bool) -> Option<Vec<u8>>`
   - `measure.sh <pid...>`: prints PSS (MB) from `/proc/<pid>/smaps_rollup` and CPU % from 3 `top` samples at 2 s, one line for each pid, then a total line.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn enter_is_cr() { assert_eq!(encode_key(&ks("enter"), false), Some(b"\r".to_vec())); }
@@ -151,14 +159,15 @@
 #[test] fn plain_char() { assert_eq!(encode_key(&ks("a"), false), Some(b"a".to_vec())); }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p ac-ui --test keys`. Expect: FAIL.
-- [ ] **Step 3:** Implement `encode_key` and `TermView`. `main.rs` takes `--worker <id>` and shows that worker in one `TermView` at font size 14.
-- [ ] **Step 4:** Run the tests. Expect: 5 passed.
-- [ ] **Step 5:** Manual check on Linux: start the Bun server, run `cargo run --release -p ac-ui -- --worker advisor`, type a prompt, resize the window. Expect: text matches the web UI, keys reach Claude, the layout follows the resize.
-- [ ] **Step 6:** Run the same check on macOS and Windows (Windows: worker on a remote host or in WSL). Write the result for each OS.
-- [ ] **Step 7:** Run `native/scripts/measure.sh` for the spike with 1 worker streaming. Add a `## Phase 0 result` section to the spec with the numbers and the OS results.
-- [ ] **Step 8:** Commit `feat(native): add spike terminal view and measure script`.
-- [ ] **Step 9: Gate.** Show the user the phase 0 result. Continue to phase 1 only after the user says go.
+- [x] **Step 2:** Run `cargo test -p ac-ui --test keys`. Expect: FAIL.
+- [x] **Step 3:** Implement `encode_key` and `TermView`. `main.rs` takes `--worker <id>` and shows that worker in one `TermView` at font size 14.
+- [x] **Step 4:** Run the tests. Expect: 5 passed.
+- [x] **Step 5:** Manual check on Linux: start the Bun server, run `cargo run --release -p ac-ui -- --worker advisor`, type a prompt, resize the window. Expect: text matches the web UI, keys reach Claude, the layout follows the resize.
+- [~] **Step 6:** Run the same check on macOS and Windows (Windows: worker on a remote host or in WSL). Write the result for each OS.
+  - Blocked by: no macOS or Windows machine. CI (`native.yml`) builds and tests on the three OSes. A manual run is not done.
+- [x] **Step 7:** Run `native/scripts/measure.sh` for the spike with 1 worker streaming. Add a `## Phase 0 result` section to the spec with the numbers and the OS results.
+- [x] **Step 8:** Commit `feat(native): add spike terminal view and measure script`.
+- [x] **Step 9: Gate.** Show the user the phase 0 result. Continue to phase 1 only after the user says go.
 
 ---
 
@@ -173,7 +182,7 @@
 **Interfaces:**
 - Produces: `pub struct Console { pub workers: IndexMap<String, Worker>, pub links: Vec<Link>, pub cut: Vec<String>, pub needs: Vec<Need>, pub queued: HashMap<String, u32>, pub hosts: HashMap<String, HostState>, pub activity: VecDeque<Activity> }`; `pub fn apply(&mut self, ev: StateEvent) -> Changed`; `pub enum Changed { All, Worker(String), Removed(String), Links, Needs, Other }`; `pub fn needs_sorted(&self) -> Vec<&Need>`; `pub struct HostState { pub state: String, pub latency_ms: Option<u32>, pub last_error: Option<String> }` (from the `host` event).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn snapshot_replaces_all() { /* apply snapshot fixture, then a second snapshot with 1 worker: workers.len() == 1, Changed::All */ }
@@ -182,10 +191,10 @@
 #[test] fn activity_keeps_last_200() { /* apply 250 activity events: activity.len() == 200 */ }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p ac-client --test model`. Expect: FAIL.
-- [ ] **Step 3:** Implement `Console::apply` and `needs_sorted`. The sort order is the one in `web/app.ts` line 225.
-- [ ] **Step 4:** Run the tests. Expect: 4 passed.
-- [ ] **Step 5:** Commit `feat(native): add console model`.
+- [x] **Step 2:** Run `cargo test -p ac-client --test model`. Expect: FAIL.
+- [x] **Step 3:** Implement `Console::apply` and `needs_sorted`. The sort order is the one in `web/app.ts` line 225.
+- [x] **Step 4:** Run the tests. Expect: 4 passed.
+- [x] **Step 5:** Commit `feat(native): add console model`.
 
 ### Task 6: Canvas with worker boxes
 
@@ -198,7 +207,7 @@
 - Produces: `pub struct Camera { pub x: f32, pub y: f32, pub zoom: f32 }`; `fn world_to_screen(&self, p: Point) -> Point`; `fn screen_to_world(&self, p: Point) -> Point`; `fn zoom_at(&mut self, screen: Point, factor: f32)` (zoom clamped to 0.2..=3.0); `pub fn hit_test(workers: &[&Worker], world: Point) -> Option<String>` (top-most box wins; default box size from `web/canvas.ts`).
 - Box header: name, status colour, host badge, queued count. Drag ends → `Post { path: "/api/workers/<id>/move", body: {x, y} }`. Resize ends → `/resize` with `{w, h}`. Middle drag or Space + drag pans. Ctrl + wheel zooms at the pointer.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn round_trip() { let c = Camera { x: 10., y: -5., zoom: 1.5 }; let p = pt(33., 44.); assert_eq!(c.screen_to_world(c.world_to_screen(p)), p); }
@@ -207,10 +216,10 @@
 #[test] fn hit_test_top_most() { /* two overlapping boxes, later one wins */ }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p ac-ui --test camera`. Expect: FAIL.
-- [ ] **Step 3:** Implement `Camera`, `hit_test` and the canvas view.
-- [ ] **Step 4:** Run the tests. Expect: 4 passed. Manual: move a box in the native app; the web UI shows the new position.
-- [ ] **Step 5:** Commit `feat(native): add canvas with worker boxes`.
+- [x] **Step 2:** Run `cargo test -p ac-ui --test camera`. Expect: FAIL.
+- [x] **Step 3:** Implement `Camera`, `hit_test` and the canvas view.
+- [x] **Step 4:** Run the tests. Expect: 4 passed. Manual: move a box in the native app; the web UI shows the new position.
+- [x] **Step 5:** Commit `feat(native): add canvas with worker boxes`.
 
 ### Task 7: Tile terminals with visibility control
 
@@ -222,7 +231,7 @@
 - Consumes: `TermView` (Task 4), `Camera` (Task 6).
 - Produces: `pub struct Visibility { last_seen: HashMap<String, Instant> }`; `pub fn update(&mut self, visible: &HashSet<String>, now: Instant) -> (Vec<String>, Vec<String>)` returns (subscribe, unsubscribe). A tile unsubscribes 2 s after it leaves the screen. A worker with `kind: "linked"` never subscribes.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn only_visible_tiles_subscribe() { /* 30 workers, 4 visible → subscribe.len() == 4 */ }
@@ -232,10 +241,10 @@
 #[test] fn linked_worker_never_subscribes() { }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p ac-ui --test tiles`. Expect: FAIL.
-- [ ] **Step 3:** Implement `Visibility` and the tile views (scrollback 100, font size 8, no cursor blink).
-- [ ] **Step 4:** Run the tests. Expect: 5 passed.
-- [ ] **Step 5:** Commit `feat(native): add tile terminals that stream only when visible`.
+- [x] **Step 2:** Run `cargo test -p ac-ui --test tiles`. Expect: FAIL.
+- [x] **Step 3:** Implement `Visibility` and the tile views (scrollback 100, font size 8, no cursor blink).
+- [x] **Step 4:** Run the tests. Expect: 5 passed.
+- [x] **Step 5:** Commit `feat(native): add tile terminals that stream only when visible`.
 
 ### Task 8: Focus terminal
 
@@ -247,11 +256,11 @@
 - Consumes: `TermView`, `encode_key` (Task 4).
 - Produces: `pub struct FocusView` with scrollback 5000, font size 14, cursor blink. A key press sends `Command::Typing` before `Command::Input`, the same as the web page. Copy: Ctrl+Shift+C (Cmd+C on macOS). Paste: Ctrl+Shift+V (Cmd+V on macOS), sent as bracketed paste when the grid mode asks for it.
 
-- [ ] **Step 1: Write the failing test** in `tests/keys.rs`: `#[test] fn paste_is_bracketed_when_mode_on() { assert_eq!(paste_bytes("a\nb", true), b"\x1b[200~a\nb\x1b[201~".to_vec()); assert_eq!(paste_bytes("a\nb", false), b"a\rb".to_vec()); }`
-- [ ] **Step 2:** Run it. Expect: FAIL.
-- [ ] **Step 3:** Implement `paste_bytes(text: &str, bracketed: bool) -> Vec<u8>` in `keys.rs` and `FocusView`.
-- [ ] **Step 4:** Run `cargo test -p ac-ui`. Expect: all pass. Manual: run a long Claude task in focus; scroll back 1000 lines; resize; type during output.
-- [ ] **Step 5:** Commit `feat(native): add focus terminal`.
+- [x] **Step 1: Write the failing test** in `tests/keys.rs`: `#[test] fn paste_is_bracketed_when_mode_on() { assert_eq!(paste_bytes("a\nb", true), b"\x1b[200~a\nb\x1b[201~".to_vec()); assert_eq!(paste_bytes("a\nb", false), b"a\rb".to_vec()); }`
+- [x] **Step 2:** Run it. Expect: FAIL.
+- [x] **Step 3:** Implement `paste_bytes(text: &str, bracketed: bool) -> Vec<u8>` in `keys.rs` and `FocusView`.
+- [x] **Step 4:** Run `cargo test -p ac-ui`. Expect: all pass. Manual: run a long Claude task in focus; scroll back 1000 lines; resize; type during output.
+- [x] **Step 5:** Commit `feat(native): add focus terminal`.
 
 ### Task 9: Needs panel
 
@@ -263,7 +272,7 @@
 - Consumes: `Console::needs_sorted` (Task 5).
 - Produces: `pub fn need_action(nid: &str, a: NeedAction) -> (String, serde_json::Value)`; `pub enum NeedAction { Allow, Deny, Answer(String) }`; `pub fn answer_ok(text: &str) -> bool` (false when the trimmed text is empty). Labels: guard `asks to run`, question `asks you`, permission `needs permission`, waiting `is waiting`. Buttons: guard → Allow, Deny, Open. question → text field + Answer. Others → Open. Empty text: `Nothing waits on you.`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn allow_body() { assert_eq!(need_action("n1", NeedAction::Allow), ("/api/needs/n1".into(), json!({"decision":"allow"}))); }
@@ -272,10 +281,10 @@
 #[test] fn empty_answer_sends_nothing() { /* Answer("  ") → the view does not send; test the guard fn `answer_ok("  ") == false` */ }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p ac-ui --test needs`. Expect: FAIL.
-- [ ] **Step 3:** Implement `need_action`, `answer_ok` and the panel view.
-- [ ] **Step 4:** Run the tests. Expect: 4 passed. Manual: let a worker run `git push --dry-run`; Allow in the native app; the worker continues.
-- [ ] **Step 5:** Commit `feat(native): add needs panel with Allow, Deny and Answer`.
+- [x] **Step 2:** Run `cargo test -p ac-ui --test needs`. Expect: FAIL.
+- [x] **Step 3:** Implement `need_action`, `answer_ok` and the panel view.
+- [x] **Step 4:** Run the tests. Expect: 4 passed. Manual: let a worker run `git push --dry-run`; Allow in the native app; the worker continues.
+- [x] **Step 5:** Commit `feat(native): add needs panel with Allow, Deny and Answer`.
 
 ### Task 10: Send box and browser hand-off
 
@@ -285,11 +294,11 @@
 **Interfaces:**
 - Produces: send box: `Post { path: "/api/send", body: {"targets": [names], "text": text} }`. Targets: the selected boxes, else the advisor. `pub fn browser_url(ep: &Endpoint, view: Option<&str>) -> String` → `<base>/?token=<token>`, plus `#<view>` when set. Menu items that open the browser for the screens not in phase 1: `Flow`, `Hosts`, `Add Worker`, `Send to Host`, `Advisor and Reviewer`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/handoff.rs`: `browser_url` with no view equals `http://127.0.0.1:7878/?token=t`; with `Some("hosts")` ends with `#hosts`.
-- [ ] **Step 2:** Run. Expect: FAIL.
-- [ ] **Step 3:** Implement. If `web/app.ts` has no hash routes, open the plain URL and do not add `#<view>`; change the test to match and write why in the commit body.
-- [ ] **Step 4:** Run the tests. Expect: pass. Manual: send `hello` to a worker; it arrives.
-- [ ] **Step 5:** Commit `feat(native): add send box and browser hand-off`.
+- [x] **Step 1: Write the failing tests** in `tests/handoff.rs`: `browser_url` with no view equals `http://127.0.0.1:7878/?token=t`; with `Some("hosts")` ends with `#hosts`.
+- [x] **Step 2:** Run. Expect: FAIL.
+- [x] **Step 3:** Implement. If `web/app.ts` has no hash routes, open the plain URL and do not add `#<view>`; change the test to match and write why in the commit body.
+- [x] **Step 4:** Run the tests. Expect: pass. Manual: send `hello` to a worker; it arrives.
+- [x] **Step 5:** Commit `feat(native): add send box and browser hand-off`.
 
 ### Task 11: App shell: tray, one copy, window frame, server start
 
@@ -306,7 +315,7 @@
   - Tray menu: `Open Agent Console`, `Open in Browser`, `Retry`, separator, `Quit (Sessions Keep Running)`. `pub fn tray_title(needs: usize) -> String` → `Agent Console` or `Agent Console (3)`.
   - Closing the window keeps the tray. Quit ends only this app.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #[test] fn frame_default_when_missing() { assert_eq!(load_frame(&tmp("none.json")), Frame { x: 80., y: 60., width: 1400., height: 900. }); }
@@ -316,10 +325,11 @@
 #[test] fn tray_badge_counts_needs() { assert_eq!(tray_title(0), "Agent Console"); assert_eq!(tray_title(3), "Agent Console (3)"); }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p ac-ui`. Expect: FAIL.
-- [ ] **Step 3:** Implement the four modules. When the window opens from the tray and a `guard` need exists, show the needs panel first.
-- [ ] **Step 4:** Run the tests. Expect: all pass. Manual on each OS: start two copies (second one focuses the first); close the window (tray stays); Quit (tmux sessions stay: `tmux -L agent-console ls`).
-- [ ] **Step 5:** Commit `feat(native): add tray, single instance, window frame and server start`.
+- [x] **Step 2:** Run `cargo test -p ac-ui`. Expect: FAIL.
+- [x] **Step 3:** Implement the four modules. When the window opens from the tray and a `guard` need exists, show the needs panel first.
+- [~] **Step 4:** Run the tests. Expect: all pass. Manual on each OS: start two copies (second one focuses the first); close the window (tray stays); Quit (tmux sessions stay: `tmux -L agent-console ls`).
+  - Partly done: the tests pass. Linux is listed as done in `## Phase 1 result` of the spec. macOS and Windows are not checked.
+- [x] **Step 5:** Commit `feat(native): add tray, single instance, window frame and server start`.
 
 ### Task 12: CLI opens the native app by default
 
@@ -334,7 +344,7 @@
   - `agent-console serve [--no-open]   start the console and open it in the browser`
   - `agent-console open --browser  open the console in a browser window`
 
-- [ ] **Step 1: Write the failing tests**
+- [~] **Step 1: Write the failing tests**
 
 ```ts
 test('desktopLauncher prefers the native app next to the binary', () => { expect(desktopLauncher({ env: {}, home: '/h', exists: p => p === '/opt/ac/agent-console-desktop', selfDir: '/opt/ac' })).toBe('/opt/ac/agent-console-desktop'); });
@@ -343,10 +353,11 @@ test('serve opens the browser even when the native app exists', () => { expect(s
 test('no command means open', async () => { /* main([]) calls openApp */ });
 ```
 
-- [ ] **Step 2:** Run `bun test tests/appwindow.test.ts`. Expect: FAIL.
-- [ ] **Step 3:** Implement. Add `selfDir` to the `desktopLauncher` options; add `serveUi(url, o)` in `src/appwindow.ts` and use it in `src/serve.ts`.
-- [ ] **Step 4:** Run `bun test` and `bun run typecheck`. Expect: all pass.
-- [ ] **Step 5:** Commit `feat: agent-console opens the native app; serve opens the browser`.
+- [~] **Step 2:** Run `bun test tests/appwindow.test.ts`. Expect: FAIL.
+- [~] **Step 3:** Implement. Add `selfDir` to the `desktopLauncher` options; add `serveUi(url, o)` in `src/appwindow.ts` and use it in `src/serve.ts`.
+- [~] **Step 4:** Run `bun test` and `bun run typecheck`. Expect: all pass.
+- [~] **Step 5:** Commit `feat: agent-console opens the native app; serve opens the browser`.
+  - Blocked by: the merge of `native-gpui` into `main`. This task changes the current app (see `## Phase 1 result` in the spec). The Rust CLI has the same rule in `ac-cli` (`ui_command_*` tests).
 
 ### Task 13: Measure, gate, release
 
@@ -354,9 +365,10 @@ test('no command means open', async () => { /* main([]) calls openApp */ });
 - Modify: `docs/superpowers/specs/2026-11-26-native-rust-gpui-design.md` (add `## Phase 1 result`), `.github/workflows/release.yml` (build `agent-console-desktop` for the three OSes and attach it), `CLAUDE.md` (version files: add `native/Cargo.toml`), `package.json`, `src/mcp.ts`, `native/Cargo.toml`
 - Create: `release-notes/v0.6.0.md`
 
-- [ ] **Step 1:** Run `native/scripts/measure.sh` with 6 streaming workers, then with 30 workers (4 tiles on screen). Expect: 6 workers meet the phase 1 targets in spec section 3. 30 workers: app CPU below 100% of one core.
-- [ ] **Step 2:** Write the numbers in `## Phase 1 result`.
-- [ ] **Step 3:** Add the `agent-console-desktop` build to `release.yml`. Keep the Electrobun job until step 6.
-- [ ] **Step 4:** Version check (`rg -n '"version"' package.json; rg -n "version: '" src/mcp.ts`), then set `0.6.0` in the three files. Write `release-notes/v0.6.0.md`. Update `CLAUDE.md` section 3 to name `native/Cargo.toml`.
-- [ ] **Step 5:** Run all checks from Global Constraints. Commit `chore: release v0.6.0`. Tag `git tag -a v0.6.0 -m "v0.6.0: native desktop app (Rust + GPUI)"`. If the tag exists, stop and tell the user.
-- [ ] **Step 6: Gate.** Show the user the phase 1 result. Only after the user says yes, remove `desktop/`, the Electrobun job and the old launcher path in a separate branch `chore/remove-electrobun`.
+- [x] **Step 1:** Run `native/scripts/measure.sh` with 6 streaming workers, then with 30 workers (4 tiles on screen). Expect: 6 workers meet the phase 1 targets in spec section 3. 30 workers: app CPU below 100% of one core.
+- [x] **Step 2:** Write the numbers in `## Phase 1 result`.
+- [~] **Step 3:** Add the `agent-console-desktop` build to `release.yml`. Keep the Electrobun job until step 6.
+- [~] **Step 4:** Version check (`rg -n '"version"' package.json; rg -n "version: '" src/mcp.ts`), then set `0.6.0` in the three files. Write `release-notes/v0.6.0.md`. Update `CLAUDE.md` section 3 to name `native/Cargo.toml`.
+- [~] **Step 5:** Run all checks from Global Constraints. Commit `chore: release v0.6.0`. Tag `git tag -a v0.6.0 -m "v0.6.0: native desktop app (Rust + GPUI)"`. If the tag exists, stop and tell the user.
+- [~] **Step 6: Gate.** Show the user the phase 1 result. Only after the user says yes, remove `desktop/`, the Electrobun job and the old launcher path in a separate branch `chore/remove-electrobun`.
+  - Changed by the user on 2026-11-30: the native app got its own release line (`native/Cargo.toml`, tags `native-vX.Y.Z`, `native-release.yml`). Released: `native-v0.1.0` (phase 0) and `native-v0.2.0` (phase 1). Steps 3 to 6 wait for the merge into `main`. The Electrobun app stays until then.
