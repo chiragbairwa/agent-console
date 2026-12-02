@@ -89,7 +89,60 @@ fn get_token_is_stable_and_the_file_is_mode_0600() {
 fn rotate_token_gives_a_new_token() {
     let (_d, store) = setup();
     let a = store.get_token();
-    assert_ne!(store.rotate_token(), a);
+    assert_ne!(store.rotate_token().unwrap(), a);
+}
+
+// Review #3: a failed write is an error, not a silent success.
+#[test]
+fn rotate_token_fails_when_the_token_cannot_be_written() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("not-a-folder");
+    std::fs::write(&file, "x").unwrap();
+    let store = Store::new(&file);
+    assert!(store.rotate_token().is_err());
+}
+
+// Review #3: a rotated token file is 0600 also when the old file was 0644,
+// and no temp file stays in the folder.
+#[test]
+fn rotate_token_writes_mode_0600_and_leaves_no_temp_file() {
+    let (d, store) = setup();
+    store.get_token();
+    let p = d.path().join("token");
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+    store.rotate_token().unwrap();
+    assert_eq!(
+        std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let names: Vec<String> = std::fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, vec!["token".to_string()]);
+}
+
+// Review #3: processes that start together use the same token.
+#[test]
+fn get_token_from_many_threads_at_once_gives_one_token() {
+    let (_d, store) = setup();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let hs: Vec<_> = (0..8)
+        .map(|_| {
+            let (s, b) = (store.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                b.wait();
+                s.get_token()
+            })
+        })
+        .collect();
+    let toks: std::collections::HashSet<String> =
+        hs.into_iter().map(|h| h.join().unwrap()).collect();
+    assert_eq!(toks.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(store.token_path()).unwrap(),
+        *toks.iter().next().unwrap()
+    );
 }
 
 #[test]

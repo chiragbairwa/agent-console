@@ -6,7 +6,7 @@
 
 use std::fs;
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -34,8 +34,17 @@ fn empty_state() -> State {
     State::default()
 }
 
-fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    let tmp = PathBuf::from(format!("{}.tmp-{}", path.display(), std::process::id()));
+/// A temp file name next to `path` that no other write uses: the pid and a
+/// counter. Two saves at the same time must not share one temp file (review #6).
+fn tmp_path(path: &Path) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    PathBuf::from(format!("{}.tmp-{}-{n}", path.display(), std::process::id()))
+}
+
+/// Write `text` to a new temp file next to `path` (with `mode` from the start).
+fn write_tmp(path: &Path, text: &str, mode: Option<u32>) -> Result<PathBuf> {
+    let tmp = tmp_path(path);
     let mut opts = fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -44,13 +53,36 @@ fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
     }
     #[cfg(not(unix))]
     let _ = mode;
-    {
+    let res = (|| -> Result<()> {
         use std::io::Write;
         let mut f = opts.open(&tmp)?;
         f.write_all(text.as_bytes())?;
+        Ok(())
+    })();
+    if let Err(e) = res {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
     }
-    fs::rename(&tmp, path)?;
+    Ok(tmp)
+}
+
+fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
+    let tmp = write_tmp(path, text, mode)?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     Ok(())
+}
+
+fn is_token(t: &str) -> bool {
+    t.len() == 64 && t.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+}
+
+fn new_token() -> String {
+    let mut b = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 impl Store {
@@ -249,28 +281,52 @@ impl Store {
         }
     }
 
-    fn write_token(&self) -> String {
-        self.ensure_dir();
-        let mut b = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut b);
-        let t: String = b.iter().map(|x| format!("{x:02x}")).collect();
-        let _ = fs::write(self.token_path(), &t);
-        #[cfg(unix)]
-        let _ = fs::set_permissions(self.token_path(), fs::Permissions::from_mode(0o600));
-        t
+    fn read_token(&self) -> Option<String> {
+        let t = fs::read_to_string(self.token_path()).ok()?;
+        let t = t.trim();
+        is_token(t).then(|| t.to_string())
     }
 
-    pub fn get_token(&self) -> String {
-        if let Ok(t) = fs::read_to_string(self.token_path()) {
-            let t = t.trim();
-            if t.len() == 64 && t.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
-                return t.to_string();
-            }
+    /// The token. The first call writes a new token: the file is 0600 from the
+    /// start, and a hard link puts it in place only when no token file is there.
+    /// So processes that start together read the same token (review #3).
+    pub fn try_get_token(&self) -> Result<String> {
+        if let Some(t) = self.read_token() {
+            return Ok(t);
         }
-        self.write_token()
+        self.ensure_dir();
+        let t = new_token();
+        let tmp = write_tmp(&self.token_path(), &t, Some(0o600))?;
+        let linked = fs::hard_link(&tmp, self.token_path());
+        let _ = fs::remove_file(&tmp);
+        match linked {
+            Ok(()) => Ok(t),
+            // Another process was first: use its token.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => match self.read_token() {
+                Some(t) => Ok(t),
+                // The file there is not a token (damaged): replace it.
+                None => self.rotate_token(),
+            },
+            Err(e) => Err(e.into()),
+        }
     }
 
-    pub fn rotate_token(&self) -> String {
-        self.write_token()
+    /// The token, as `getToken()` in `src/store.ts`. A token that cannot be
+    /// written stops the program, as the TS code throws.
+    pub fn get_token(&self) -> String {
+        self.try_get_token().unwrap_or_else(|e| {
+            panic!(
+                "cannot write the token file {}: {e}",
+                self.token_path().display()
+            )
+        })
+    }
+
+    /// A new token in place of the old one (atomic, mode 0600).
+    pub fn rotate_token(&self) -> Result<String> {
+        self.ensure_dir();
+        let t = new_token();
+        write_atomic(&self.token_path(), &t, Some(0o600))?;
+        Ok(t)
     }
 }

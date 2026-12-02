@@ -47,11 +47,16 @@ pub async fn run(argv: &[String]) -> i32 {
         "open" => crate::open::open_app(rest).await,
         "install-launcher" => install_launcher(),
         "doctor" => doctor(rest).await,
-        "rotate-token" => {
-            Store::from_env().rotate_token();
-            println!("New token written. Restart agent-console and the running sessions.");
-            0
-        }
+        "rotate-token" => match Store::from_env().rotate_token() {
+            Ok(_) => {
+                println!("New token written. Restart agent-console and the running sessions.");
+                0
+            }
+            Err(e) => {
+                eprintln!("Cannot write the token: {e}");
+                1
+            }
+        },
         "hook" => {
             let mut stdin = String::new();
             let _ = tokio::io::stdin().read_to_string(&mut stdin).await;
