@@ -32,13 +32,58 @@ impl Platform {
     }
 }
 
+/// The home folder from the password database (Unix), as Node does when `HOME` is not set.
+#[cfg(unix)]
+pub fn os_home_dir() -> Option<String> {
+    use std::ffi::CStr;
+    let mut buf = vec![0 as libc::c_char; 16 * 1024];
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: the buffers live for the call; `out` points into `pw` on success.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            libc::getuid(),
+            &mut pw,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out,
+        )
+    };
+    if rc != 0 || out.is_null() || pw.pw_dir.is_null() {
+        return None;
+    }
+    // SAFETY: pw_dir is a C string inside `buf`.
+    let dir = unsafe { CStr::from_ptr(pw.pw_dir) }
+        .to_string_lossy()
+        .into_owned();
+    (!dir.is_empty()).then_some(dir)
+}
+
+#[cfg(not(unix))]
+pub fn os_home_dir() -> Option<String> {
+    None
+}
+
+/// The home folder with the rules of `os.homedir()` in Node: on Windows
+/// `USERPROFILE`, else `HOMEDRIVE` + `HOMEPATH`; else `HOME`, else `os_home`.
+pub fn home_dir_in(
+    platform: Platform,
+    env: &HashMap<String, String>,
+    os_home: impl Fn() -> Option<String>,
+) -> String {
+    let get = |k: &str| env.get(k).filter(|v| !v.is_empty()).cloned();
+    let found = if platform == Platform::Win32 {
+        get("USERPROFILE").or_else(|| Some(format!("{}{}", get("HOMEDRIVE")?, get("HOMEPATH")?)))
+    } else {
+        get("HOME")
+    };
+    found.or_else(os_home).unwrap_or_default()
+}
+
 /// The home folder of the user. An empty string when the system gives none.
 pub fn home_dir() -> String {
-    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var(var)
-        .ok()
-        .filter(|h| !h.is_empty())
-        .unwrap_or_default()
+    let env: HashMap<String, String> = std::env::vars().collect();
+    home_dir_in(Platform::current(), &env, os_home_dir)
 }
 
 /// Join path parts with one separator. A `win` join uses a backslash.

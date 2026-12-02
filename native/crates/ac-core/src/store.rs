@@ -92,13 +92,8 @@ impl Store {
 
     /// The folder from `AC_CONFIG_DIR`, else `~/.config/agent-console`.
     pub fn from_env() -> Self {
-        match std::env::var("AC_CONFIG_DIR") {
-            Ok(v) if !v.is_empty() => Store::new(v),
-            _ => Store::new(format!(
-                "{}/.config/agent-console",
-                std::env::var("HOME").unwrap_or_default()
-            )),
-        }
+        // The same folder as the session files and the log (review #1).
+        Store::new(crate::paths::config_dir())
     }
 
     pub fn dir(&self) -> &Path {
