@@ -103,3 +103,19 @@ The real saving is not measured yet. It needs `bun run install-bin`, a restart o
 
 - `bun test`: 662 pass, 1 skip, 2 fail. The 2 failures are in `tests/server.test.ts` (`/api/external`). They fail the same way on `main` without these changes.
 - `bun run typecheck`: pass.
+
+### Measured saving (v0.7.2 installed, 2026-12-02)
+
+| Condition | Xwayland | bun | WebKitWebProcess | gnome-shell | Server | Total |
+|---|---|---|---|---|---|---|
+| Before (v0.7.1), visible, idle | 54 % | 26 % | 23 % | 22 % | 1 % | ~125 % to 148 % |
+| v0.7.2, visible, this session running | 18 % | 10 % | 16 % | 13 % | 1 % | ~58 % |
+| v0.7.2, visible, maximised, no input | 1.3 % | 2.7 % | 1.5 % | 1.0 % | 0.5 % | ~7 % |
+
+- The second row is not idle: a running Claude session redraws its terminal (spinner, timer, output) while it works.
+- The third row is the idle load after the fix: about 7 % of one core, a saving of about 1.2 to 1.4 cores.
+
+### v0.7.3: readable faint text (branch `fix/term-contrast`)
+
+- Claude Code draws some text (for example the question of a choice dialog) in a faint dark colour. It was almost unreadable on the dark terminal.
+- Both terminals now set the xterm option `minimumContrastRatio: 4.5` (`web/termopts.ts`).
