@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "ac_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "agent-console"
 path = "src/main.rs"
@@ -11,6 +15,10 @@ path = "src/main.rs"
 [dependencies]
 ac-core = { path = "../ac-core" }
 ac-server = { path = "../ac-server" }
-tokio.workspace = true
+tokio = { workspace = true, features = ["process", "io-std", "io-util"] }
 anyhow.workspace = true
 serde_json.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
