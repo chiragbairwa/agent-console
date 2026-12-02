@@ -20,7 +20,7 @@ Measured on the old build (2026-12-02): the blink kept WebKit at about 60 frames
 
 - [x] Rule 1: no endless animation. `ac-ui` has no `with_animation`. The status dot is static.
 - [ ] Rule 2: cursor blink only with focus. The native terminal has no blink now. Apply the rule when a blink is added.
-- [ ] Rule 3: notify only on a real change. `Changed` in `ac-client/src/model.rs` has no `None` variant yet.
+- [x] Rule 3: notify only on a real change. `Console::apply` returns `Changed::None` for an event that changes nothing; the canvas then does not call `cx.notify()`.
 - [ ] Rule 4: measure idle CPU before the next native release.
 
 ## Rules for the native UI

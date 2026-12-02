@@ -23,6 +23,15 @@ fn need(nid: &str, kind: NeedKind) -> Need {
     }
 }
 
+/// The worker event of the fixture with a new name, so it differs from the snapshot.
+fn renamed_worker() -> StateEvent {
+    let mut ev: StateEvent = serde_json::from_str(&read("event-worker.json")).unwrap();
+    if let StateEvent::Worker { worker } = &mut ev {
+        worker.name = "renamed".into();
+    }
+    ev
+}
+
 #[test]
 fn snapshot_replaces_all() {
     let mut c = Console::default();
@@ -91,6 +100,48 @@ fn host_and_queued_and_worker_events() {
         Changed::Worker("w1".into())
     );
     assert_eq!(c.queued["w1"], 5);
-    let ev: StateEvent = serde_json::from_str(&read("event-worker.json")).unwrap();
-    assert_eq!(c.apply(ev), Changed::Worker("w1".into()));
+    assert_eq!(c.apply(renamed_worker()), Changed::Worker("w1".into()));
+    assert_eq!(c.workers["w1"].name, "renamed");
+}
+
+// Idle CPU rule 3: an event that changes nothing gives `Changed::None`, so the UI
+// does not render again (same as the web fix "skip DOM writes that do not change").
+#[test]
+fn same_worker_twice_gives_none() {
+    let mut c = Console::default();
+    c.apply(snapshot());
+    let ev = renamed_worker();
+    assert_eq!(c.apply(ev.clone()), Changed::Worker("w1".into()));
+    assert_eq!(c.apply(ev), Changed::None);
+}
+
+#[test]
+fn same_links_needs_steps_queued_host_twice_give_none() {
+    let mut c = Console::default();
+    c.apply(snapshot());
+    let links = StateEvent::Links {
+        links: c.links.clone(),
+        cut: c.cut.clone(),
+    };
+    assert_eq!(c.apply(links), Changed::None);
+    let needs = StateEvent::Needs {
+        needs: vec![need("n1", NeedKind::Question)],
+    };
+    assert_eq!(c.apply(needs.clone()), Changed::Needs);
+    assert_eq!(c.apply(needs), Changed::None);
+    let steps = StateEvent::Steps {
+        id: "w1".into(),
+        track: serde_json::json!({"steps": [1, 2]}),
+    };
+    assert_eq!(c.apply(steps.clone()), Changed::Steps("w1".into()));
+    assert_eq!(c.apply(steps), Changed::None);
+    let q = StateEvent::Queued {
+        id: "w1".into(),
+        count: 7,
+    };
+    assert_eq!(c.apply(q.clone()), Changed::Worker("w1".into()));
+    assert_eq!(c.apply(q), Changed::None);
+    let host: StateEvent = serde_json::from_str(&read("event-host.json")).unwrap();
+    assert_eq!(c.apply(host.clone()), Changed::Other);
+    assert_eq!(c.apply(host), Changed::None);
 }

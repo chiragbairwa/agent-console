@@ -334,6 +334,8 @@ impl ConsoleApp {
                     self.start_anim(cx);
                     cx.notify();
                 }
+                // Idle CPU rule 3: an event that changed nothing does not render again.
+                Changed::None => {}
                 _ => cx.notify(),
             },
             ClientEvent::Term { id, bytes } => {
