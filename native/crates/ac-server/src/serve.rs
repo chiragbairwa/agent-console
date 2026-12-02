@@ -187,16 +187,22 @@ pub async fn serve(args: &[String]) -> Result<i32> {
     Ok(0)
 }
 
-/// Start a command with no input and no output, and do not wait for it.
-pub fn spawn_detached(cmd: &[String]) {
-    use std::process::{Command, Stdio};
+/// Start a command with no input or output. Reap it in the background.
+pub fn spawn_detached(cmd: &[impl AsRef<std::ffi::OsStr>]) {
+    use std::process::Stdio;
+    use tokio::process::Command;
     let Some((prog, rest)) = cmd.split_first() else {
         return;
     };
-    let _ = Command::new(prog)
+    if let Ok(mut child) = Command::new(prog)
         .args(rest)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn();
+        .spawn()
+    {
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+    }
 }
