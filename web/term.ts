@@ -3,12 +3,12 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { docLinks } from '../src/docpath';
 import { blinkWhileFocused } from './dom';
+import { TERM_LOOK } from './termopts';
 
 /** Sent on real keystrokes only, so the server can tell them from automatic terminal replies. */
 const TYPING = '{"typing":1}';
 
 export const BASE = { cols: 120, rows: 36 };
-const THEME = { background: '#0d1117', foreground: '#c9d1d9', cursor: '#c9d1d9', selectionBackground: '#264f78' };
 
 function termSocket(id: string, onData: (d: Uint8Array) => void): WebSocket {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/term/${id}`);
@@ -31,7 +31,7 @@ export class BoxTerm {
 
   /** `held` is true while focus mode shows this worker: then the focus terminal owns the PTY size. */
   constructor(readonly id: string, readonly el: HTMLElement, private held: () => boolean = () => false) {
-    this.term = new Terminal({ ...BASE, fontSize: 8, lineHeight: 1, theme: THEME, cursorBlink: false, scrollback: 100, allowProposedApi: false });
+    this.term = new Terminal({ ...BASE, fontSize: 8, lineHeight: 1, ...TERM_LOOK, cursorBlink: false, scrollback: 100, allowProposedApi: false });
     this.term.loadAddon(this.fitter);
     this.term.open(el);
     this.term.onData(d => { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(new TextEncoder().encode(d)); });
@@ -104,7 +104,7 @@ export class FocusTerm {
   /** `onDoc` gets a Markdown or HTML path that the user clicks in the terminal. */
   constructor(readonly id: string, el: HTMLElement, onDoc?: (path: string) => void) {
     el.innerHTML = '';
-    this.term = new Terminal({ fontSize: 14, theme: THEME, cursorBlink: false, scrollback: 5000 });
+    this.term = new Terminal({ fontSize: 14, ...TERM_LOOK, cursorBlink: false, scrollback: 5000 });
     this.term.loadAddon(this.fit);
     this.term.open(el);
     blinkWhileFocused(this.term.textarea, on => { this.term.options.cursorBlink = on; });
