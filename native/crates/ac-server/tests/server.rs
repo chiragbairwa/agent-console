@@ -857,6 +857,46 @@ async fn mcp(c: &Ctx, id: &str, token: Option<&str>, body: Value) -> Res {
     post(&c.base, "/mcp", &h, body).await
 }
 
+#[tokio::test]
+async fn mcp_body_limit_matches_the_sdk() {
+    const LIMIT: usize = 4 * 1024 * 1024;
+    let c = setup().await;
+    let headers = [
+        AUTH,
+        ("x-ac-id", "nova"),
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+    ];
+    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    let at_limit = format!("{ping}{}", " ".repeat(LIMIT - ping.len()));
+    let response = req(&c.base, "POST", "/mcp", &headers, Some(at_limit.clone())).await;
+    assert_eq!(response.status, 200);
+    let response = req(&c.base, "POST", "/mcp", &headers, Some(at_limit + " ")).await;
+    assert_eq!(response.status, 413);
+    assert_eq!(
+        response.h("content-type").as_deref(),
+        Some("application/json")
+    );
+    assert_eq!(
+        response.text,
+        r#"{"jsonrpc":"2.0","error":{"code":-32000,"message":"Payload Too Large: Request body must not exceed 4194304 bytes"},"id":null}"#
+    );
+}
+
+#[tokio::test]
+async fn api_and_hook_post_reject_large_bodies() {
+    let c = setup().await;
+    let oversized = " ".repeat(4 * 1024 * 1024 + 1);
+    for path in ["/api/hook", "/hook/Stop"] {
+        let response = req(&c.base, "POST", path, &[AUTH], Some(oversized.clone())).await;
+        assert_eq!(response.status, 413, "{path}");
+        assert_eq!(
+            response.json(),
+            json!({ "error": "Request body too large" })
+        );
+    }
+}
+
 fn tool_names(r: &Res) -> Vec<String> {
     let mut v: Vec<String> = r.json()["result"]["tools"]
         .as_array()
