@@ -69,9 +69,9 @@ select option{background:var(--panel);color:var(--ink)}
 .term-box{margin:0 8px 8px;background:var(--term);border-radius:6px;padding:4px;overflow:hidden}
 .term-box .snap{color:#8b949e;font:8px/1.2 ui-monospace,monospace;white-space:pre;margin:0}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}
-.s-done,.s-idle{background:var(--ok)}.s-running{background:var(--run);animation:blink 1.2s infinite}
+/* Status dots are static: an endless animation repaints each frame (about 1 CPU core in the desktop app). */
+.s-done,.s-idle{background:var(--ok)}.s-running{background:var(--run);box-shadow:0 0 0 2px color-mix(in srgb,var(--run) 35%,transparent)}
 .s-needs-you{background:var(--warn)}.s-waiting{background:var(--idle)}.s-stopped{background:transparent;border:2px solid var(--idle)}
-@keyframes blink{50%{opacity:.35}}
 .port{position:absolute;right:-8px;top:18px;width:16px;height:16px;border-radius:50%;background:var(--panel);border:2px solid var(--you);cursor:crosshair;opacity:.55}
 .node:hover .port{opacity:1}
 /* Resize grip: bottom-right corner, visible on hover like the port. */
@@ -161,7 +161,6 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
 .strip{display:flex;gap:8px;overflow-x:auto}
 .thumb{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 10px;display:flex;align-items:center;gap:6px;white-space:nowrap}
 .thumb.on{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}
-@media (prefers-reduced-motion:reduce){.s-running{animation:none}}
 /* linked cards (sessions outside the console) */
 .node.linked{border-style:dashed}
 .linked-box{margin:0 8px 8px;width:560px;border:1px dashed var(--line);border-radius:6px;padding:8px;background:color-mix(in srgb,var(--bg) 60%,var(--panel))}
