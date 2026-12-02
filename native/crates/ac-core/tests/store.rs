@@ -305,3 +305,26 @@ fn save_hosts_keeps_port_and_roots_and_the_other_keys() {
     assert_eq!(c.hosts, Some(vec![h]));
     assert_eq!(c.port, 9999);
 }
+
+// Review #5: Bun writes a non-finite position as null (JSON.stringify of
+// Infinity). One such worker must not put the whole state file aside.
+#[test]
+fn load_state_reads_a_null_position_as_0_and_keeps_the_rest() {
+    let (d, store) = setup();
+    write(
+        &d,
+        "state.json",
+        &json!({ "workers": [
+            { "id": "a", "name": "A", "role": "worker", "cwd": "/r", "repo": "r",
+              "status": "idle", "task": "", "x": null, "y": 40 },
+            { "id": "b", "name": "B", "role": "worker", "cwd": "/r", "repo": "r",
+              "status": "idle", "task": "", "x": 10, "y": null }],
+            "links": [{ "a": "a", "b": "b", "by": "you" }], "cut": [], "activity": [] }),
+    );
+    let s = store.load_state();
+    assert_eq!(s.workers.len(), 2);
+    assert_eq!((s.workers[0].x, s.workers[0].y), (0.0, 40.0));
+    assert_eq!((s.workers[1].x, s.workers[1].y), (10.0, 0.0));
+    assert_eq!(s.links.len(), 1);
+    assert!(d.path().join("state.json").exists());
+}

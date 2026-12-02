@@ -239,6 +239,15 @@ impl Store {
                 // Old state files use claudeSessionId. Move it to sessionId.
                 if let Some(ws) = v.get_mut("workers").and_then(Value::as_array_mut) {
                     for w in ws {
+                        // Bun writes a non-finite position as null (JSON.stringify of
+                        // Infinity). The web UI reads it as 0, so the load does too (review #5).
+                        if let Some(o) = w.as_object_mut() {
+                            for k in ["x", "y"] {
+                                if !o.get(k).is_some_and(Value::is_number) {
+                                    o.insert(k.into(), Value::from(0));
+                                }
+                            }
+                        }
                         if let Some(o) = w.as_object_mut()
                             && let Some(old) = o.remove("claudeSessionId")
                         {
