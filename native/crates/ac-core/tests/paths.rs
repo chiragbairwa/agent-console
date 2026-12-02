@@ -409,3 +409,32 @@ fn folder_problem_maps_the_error_codes() {
     );
     assert_eq!(folder_problem("/d", |_| Ok(()), Platform::Linux), None);
 }
+
+// ---- homeDir (review #1): the same rules as `os.homedir()` of Node ----
+
+#[test]
+fn home_dir_unix_home_else_the_password_database() {
+    let e = env_of(&[("HOME", "/home/a")]);
+    let os = || Some("/home/pw".to_string());
+    assert_eq!(home_dir_in(Platform::Linux, &e, os), "/home/a");
+    assert_eq!(home_dir_in(Platform::Linux, &env_of(&[]), os), "/home/pw");
+    assert_eq!(
+        home_dir_in(Platform::Darwin, &env_of(&[("HOME", "")]), os),
+        "/home/pw"
+    );
+}
+
+#[test]
+fn home_dir_windows_userprofile_else_homedrive_homepath() {
+    let none = || None;
+    let e = env_of(&[("USERPROFILE", r"C:\Users\a"), ("HOME", "/c/x")]);
+    assert_eq!(home_dir_in(Platform::Win32, &e, none), r"C:\Users\a");
+    let e = env_of(&[("HOMEDRIVE", "D:"), ("HOMEPATH", r"\Users\b")]);
+    assert_eq!(home_dir_in(Platform::Win32, &e, none), r"D:\Users\b");
+}
+
+#[cfg(unix)]
+#[test]
+fn home_dir_of_the_os_is_not_empty() {
+    assert!(!os_home_dir().unwrap_or_default().is_empty());
+}
