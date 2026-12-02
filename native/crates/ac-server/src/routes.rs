@@ -49,7 +49,7 @@ use crate::hookserver::{HookBody, handle_hook};
 use crate::mcp::{HttpReply, check_post_headers, handle_mcp_http, http_error, http_other_method};
 use crate::pty::{PtyHub, SinkMsg};
 use crate::serve::spawn_detached;
-use crate::web_assets::WEB_ASSETS;
+use crate::web_assets::{WEB_ASSETS, WEB_VERSION};
 
 /// The options of `start_server`.
 pub struct ServerOpts {
@@ -414,6 +414,14 @@ fn page_asset(path: &str) -> Option<(&'static str, &'static [u8])> {
 // The `Err` of `up_link` and `remote_of` is the ready answer. A caller returns it at once.
 #[allow(clippy::result_large_err)]
 impl App {
+    fn web_snapshot(&self) -> StateEvent {
+        let mut event = self.reg.snapshot();
+        if let StateEvent::Snapshot { version, .. } = &mut event {
+            *version = Some(WEB_VERSION.to_string());
+        }
+        event
+    }
+
     fn port(&self) -> u16 {
         self.port.load(Ordering::SeqCst)
     }
@@ -700,7 +708,7 @@ async fn state_socket(app: Arc<App>, mut socket: WebSocket) {
     let mut rx = app.events.subscribe();
     let mut shut = app.shutdown.subscribe();
     app.state_subs.fetch_add(1, Ordering::SeqCst);
-    let snap = serde_json::to_string(&app.reg.snapshot()).unwrap_or_default();
+    let snap = serde_json::to_string(&app.web_snapshot()).unwrap_or_default();
     if socket.send(Message::Text(snap.into())).await.is_ok() {
         loop {
             tokio::select! {
@@ -796,7 +804,7 @@ async fn api(
     let part = |i: usize| parts.get(i).copied();
     match route.as_str() {
         "GET /api/health" => ok_json(json!({ "ok": true })),
-        "GET /api/state" => ok_json(to_value(&reg.snapshot())),
+        "GET /api/state" => ok_json(to_value(&app.web_snapshot())),
         "GET /api/dirs" => {
             let rl = match app.remote_of(q) {
                 Ok(r) => r,
