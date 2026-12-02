@@ -71,6 +71,14 @@ pub enum Command {
         path: String,
         body: serde_json::Value,
     },
+    /// A request whose answer the UI needs (dialogs). `body` None = GET, else POST.
+    /// The reply is the JSON answer, or the error text (it has the server's JSON
+    /// error message when there is one).
+    Request {
+        path: String,
+        body: Option<serde_json::Value>,
+        reply: Sender<Result<serde_json::Value, String>>,
+    },
 }
 
 /// Start the client thread.
@@ -133,6 +141,16 @@ async fn run(ep: Endpoint, cmds: Receiver<Command>, events: Sender<ClientEvent>)
             Command::Input { id, bytes } => send(&terms, &id, Message::Binary(bytes)),
             Command::Resize { id, cols, rows } => send(&terms, &id, resize_msg(cols, rows)),
             Command::Typing { id } => send(&terms, &id, Message::Text(r#"{"typing":1}"#.into())),
+            Command::Request { path, body, reply } => {
+                let rest = rest.clone();
+                tokio::spawn(async move {
+                    let r = match body {
+                        None => rest.get(&path).await,
+                        Some(b) => rest.post(&path, b).await,
+                    };
+                    let _ = reply.send(r.map_err(|e| e.to_string())).await;
+                });
+            }
             Command::Post { path, body } => {
                 let rest = rest.clone();
                 let events = events.clone();

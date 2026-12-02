@@ -9,7 +9,9 @@ dependencies = [
  "ac-core",
  "ac-server",
  "anyhow",
+ "reqwest",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -53,14 +55,17 @@ version = "0.2.0"
 dependencies = [
  "ac-core",
  "anyhow",
+ "async-trait",
  "axum",
  "futures-util",
  "portable-pty",
+ "rand 0.8.8",
  "reqwest",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-tungstenite 0.24.0",
 ]
 
 [[package]]
@@ -81,6 +86,7 @@ dependencies = [
  "gpui_platform",
  "gtk",
  "png",
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "tray-icon",

@@ -1,15 +1,26 @@
 //! The native Agent Console app (GPUI). The binary is in `main.rs`.
 
+pub mod add_worker;
 pub mod camera;
 pub mod canvas;
+pub mod dialogs;
+pub mod files_view;
+pub mod flow;
+pub mod hosts_ui;
 pub mod input;
 pub mod keys;
+pub mod kpis;
+pub mod lanes;
+pub mod links;
+pub mod menus;
 pub mod needs;
+pub mod restore;
 pub mod sendbox;
 pub mod shell;
 pub mod term_view;
 pub mod theme;
 pub mod tiles;
+pub mod toolbar;
 #[cfg(not(target_family = "wasm"))]
 pub mod tray;
 
