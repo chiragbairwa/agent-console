@@ -187,11 +187,6 @@ pub fn CURL_POST(event: &str) -> String {
     )
 }
 
-/// curl, not the console binary: a few MB for a few ms. Exit 0 with no output when the console answers.
-/// A console that is down refuses the connection at once. A busy machine can make a running console
-/// slow for some seconds: that is not "down", so the total limit is 8 s (connect: 2 s).
-pub const BASH_FAILSAFE: &str = r#"curl -s -o /dev/null --connect-timeout 2 --max-time 8 -H "x-ac-token: $AC_TOKEN" "$AC_URL/api/health" || printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Agent Console is not running, so a guarded command cannot be checked"}}'"#;
-
 /// The OTel attrs of the user from `<home>/.claude/settings.json` env (read only), else the process env.
 pub fn read_inherited_otel_attrs_in(home: &str) -> String {
     let from_file = fs::read_to_string(Path::new(home).join(".claude").join("settings.json"))
@@ -278,12 +273,8 @@ pub fn session_files_in(dir: &Path, w: &Worker, o: &SessionOpts) -> Result<Sessi
             }] }]),
         );
     }
-    // Fail-safe for the guard: when the console is down, the HTTP hook fails and Claude goes on.
-    // So Bash also gets this small check: no answer from the console -> "ask" in the terminal.
-    if let Some(Value::Array(pre)) = hooks.get_mut("PreToolUse") {
-        pre.push(json!({ "matcher": "Bash", "hooks": [
-            { "type": "command", "command": BASH_FAILSAFE, "timeout": 10 }] }));
-    }
+    // No Bash fail-safe command: it asked on every Bash command when the session had no AC_* env
+    // (a manual relaunch) or when a busy console was slow. The HTTP PreToolUse hook is the guard.
     // Claude Code skips HTTP hooks on SessionStart, so this one event posts its input with curl.
     hooks.insert(
         "SessionStart".to_string(),

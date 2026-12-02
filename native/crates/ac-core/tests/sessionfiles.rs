@@ -9,9 +9,7 @@ use std::sync::Mutex;
 use ac_core::agents::claude::{
     claude_config_dir_in, find_transcript, project_slug, read_inherited_otel_attrs_in,
 };
-use ac_core::sessionfiles::{
-    BASH_FAILSAFE, CURL_POST, HOOK_EVENTS, SessionFiles, SessionOpts, session_files_in,
-};
+use ac_core::sessionfiles::{CURL_POST, HOOK_EVENTS, SessionFiles, SessionOpts, session_files_in};
 use ac_core::types::{Role, Template, Worker};
 use agents_support::worker as base_worker;
 use serde_json::{Value, json};
@@ -128,39 +126,21 @@ fn settings_register_all_eight_hook_events_pre_tool_use_has_a_600_s_timeout() {
 }
 
 #[test]
-fn bash_gets_a_curl_fail_safe_ask_when_the_console_does_not_answer() {
+fn pre_tool_use_has_only_the_http_guard_hook_no_bash_fail_safe_command() {
     let (_d, sf) = run(&worker(), &base());
     let s = read_json(&sf.settings_path);
-    assert_eq!(
-        s["hooks"]["PreToolUse"][1],
-        json!({ "matcher": "Bash", "hooks": [{ "type": "command", "command": BASH_FAILSAFE, "timeout": 10 }] })
-    );
-}
-
-#[test]
-fn fail_safe_limits_2_s_to_connect_8_s_in_total_inside_the_10_s_hook_timeout() {
-    assert!(BASH_FAILSAFE.contains("--connect-timeout 2"));
-    assert!(BASH_FAILSAFE.contains("--max-time 8"));
+    let pre = s["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(pre.len(), 1);
+    assert_eq!(pre[0]["hooks"].as_array().unwrap().len(), 1);
+    assert_eq!(pre[0]["hooks"][0]["type"], "http");
+    assert_eq!(pre[0]["hooks"][0]["timeout"], 600);
+    assert!(!s["hooks"].to_string().contains("api/health"));
 }
 
 #[cfg(unix)]
 mod shell {
     use super::*;
     use agents_support::{Srv, sh};
-
-    fn run_failsafe(url: &str) -> (i32, String) {
-        let (out, code) = sh(BASH_FAILSAFE, &[("AC_URL", url), ("AC_TOKEN", "t")], "");
-        (code, out)
-    }
-
-    #[test]
-    fn fail_safe_console_down_prints_an_ask_decision_and_exits_0() {
-        let (code, out) = run_failsafe("http://127.0.0.1:1");
-        assert_eq!(code, 0);
-        let v: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PreToolUse");
-        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "ask");
-    }
 
     #[test]
     fn session_start_curl_posts_stdin_with_the_token_and_id_console_down_still_exits_0() {
@@ -201,17 +181,6 @@ mod shell {
     }
 
     // A busy machine can make the console slow for a few seconds. Slow is not down: no "ask".
-    #[test]
-    fn fail_safe_console_slow_3_s_but_up_prints_nothing() {
-        let srv = Srv::start(200, "{\"ok\":true}", 3000);
-        assert_eq!(run_failsafe(&srv.url()), (0, String::new()));
-    }
-
-    #[test]
-    fn fail_safe_console_up_prints_nothing() {
-        let srv = Srv::start(200, "{\"ok\":true}", 0);
-        assert_eq!(run_failsafe(&srv.url()), (0, String::new()));
-    }
 }
 
 #[test]
