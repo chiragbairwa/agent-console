@@ -33,6 +33,8 @@ pub enum Changed {
     Steps(String),
     Activity,
     Other,
+    /// The event changed nothing: the UI does not render again (idle CPU rule 3).
+    None,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -85,6 +87,9 @@ impl Console {
             }
             StateEvent::Worker { worker } => {
                 let id = worker.id.clone();
+                if self.workers.get(&id) == Some(&worker) {
+                    return Changed::None;
+                }
                 self.workers.insert(id.clone(), worker);
                 Changed::Worker(id)
             }
@@ -96,11 +101,17 @@ impl Console {
                 Changed::Removed(id)
             }
             StateEvent::Links { links, cut } => {
+                if self.links == links && self.cut == cut {
+                    return Changed::None;
+                }
                 self.links = links;
                 self.cut = cut;
                 Changed::Links
             }
             StateEvent::Needs { needs } => {
+                if self.needs == needs {
+                    return Changed::None;
+                }
                 self.needs = needs;
                 Changed::Needs
             }
@@ -110,10 +121,16 @@ impl Console {
                 Changed::Activity
             }
             StateEvent::Queued { id, count } => {
+                if self.queued.get(&id) == Some(&count) {
+                    return Changed::None;
+                }
                 self.queued.insert(id.clone(), count);
                 Changed::Worker(id)
             }
             StateEvent::Steps { id, track } => {
+                if self.steps.get(&id) == Some(&track) {
+                    return Changed::None;
+                }
                 self.steps.insert(id.clone(), track);
                 Changed::Steps(id)
             }
@@ -123,14 +140,15 @@ impl Console {
                 latency_ms,
                 last_error,
             } => {
-                self.hosts.insert(
-                    id,
-                    HostState {
-                        state,
-                        latency_ms,
-                        last_error,
-                    },
-                );
+                let h = HostState {
+                    state,
+                    latency_ms,
+                    last_error,
+                };
+                if self.hosts.get(&id) == Some(&h) {
+                    return Changed::None;
+                }
+                self.hosts.insert(id, h);
                 Changed::Other
             }
             StateEvent::Unknown => Changed::Other,
