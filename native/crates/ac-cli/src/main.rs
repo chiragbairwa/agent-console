@@ -1,6 +1,8 @@
-//! The `agent-console` command (port of `src/cli.ts`). Not ported yet.
+//! The `agent-console` binary.
 
-fn main() {
-    eprintln!("agent-console (Rust core): not ported yet");
-    std::process::exit(2);
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = ac_cli::cli::run(&args).await;
+    std::process::exit(code);
 }
