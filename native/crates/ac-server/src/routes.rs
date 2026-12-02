@@ -48,6 +48,7 @@ use crate::appwindow::{ICON_SVG, manifest};
 use crate::hookserver::{HookBody, handle_hook};
 use crate::mcp::{HttpReply, check_post_headers, handle_mcp_http, http_error, http_other_method};
 use crate::pty::{PtyHub, SinkMsg};
+use crate::serve::spawn_detached;
 use crate::web_assets::WEB_ASSETS;
 
 /// The options of `start_server`.
@@ -1334,20 +1335,11 @@ async fn send_worker(app: &Arc<App>, id: &str, body: &Value) -> Response {
 
 /// Start the editor in the folder of a worker. A missing editor is not an error.
 fn open_editor(cwd: &str) {
-    use std::process::{Command, Stdio};
-    let mut c = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/c", "code"]);
-        c
+    if cfg!(windows) {
+        spawn_detached(&["cmd", "/c", "code", cwd]);
     } else {
-        Command::new("code")
-    };
-    let _ = c
-        .arg(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+        spawn_detached(&["code", cwd]);
+    }
 }
 
 async fn create_worker(app: &Arc<App>, body: &Value) -> Response {
