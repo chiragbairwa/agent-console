@@ -13,197 +13,282 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
+**Status 2026-12-02** (at `native-v0.3.0`; each item checked against the Rust code and tests): **63 done, 75 partly done, 4 not started** (142 items).
+
+- A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The native app still uses the Bun server. It uses the Rust core after batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
+- The `ac-ui` modules `toolbar`, `dialogs`, `add_worker`, `files_view`, `hosts_ui`, `lanes`, `flow`, `kpis` and `restore` have code and tests, but the app does not use them yet. Their items are `[~]` ("not wired").
+- Open review findings: `docs/superpowers/reviews/2026-12-02-codex-phase2-b1-b4.md`.
+
 ---
 
 ## A. CLI and process model (`src/cli.ts`, `src/serve.ts`, `src/open.ts`, `src/appwindow.ts`) — phase 2
 
-- [ ] A1. `agent-console` with no command starts the server and opens the app. Today it opens the desktop app, or the browser app window when no desktop app is installed.
-- [ ] A2. `agent-console serve` runs the server with no window.
-- [ ] A3. `--no-open` starts the server and opens no window.
-- [ ] A4. `agent-console open` opens the app and starts the console first when it is not running. `open --browser` opens the browser app window.
-- [ ] A5. Browser app window: Chrome, Edge, Chromium or Brave with `--app`. A normal tab when no Chromium browser exists. WSL uses Edge on the Windows side.
-- [ ] A6. `agent-console install-launcher` adds "Agent Console" to the Linux app menu.
-- [ ] A7. `agent-console doctor` checks: tmux version, config folder, `roots` and `advisorCwd` readable (macOS warning), port free or used by the running console.
-- [ ] A8. `agent-console doctor --host <id>` checks one remote host.
-- [ ] A9. `agent-console rotate-token` makes a new token.
-- [ ] A10. `agent-console hook` and `agent-console mcp` stay as legacy commands. Sessions that started before HTTP hooks and HTTP MCP still use them.
-- [ ] A11. `help`, `-h`, `--help` print the usage.
-- [ ] A12. The process reads the `PATH` of the login shell (nvm, fnm, volta, asdf installs of `claude`).
-- [ ] A13. One executable file for each OS.
+- [~] A1. `agent-console` with no command starts the server and opens the app. Today it opens the desktop app, or the browser app window when no desktop app is installed.
+  - Status 2026-12-02: `agent-console` opens the browser, not the native app; no test.
+- [~] A2. `agent-console serve` runs the server with no window.
+  - Status 2026-12-02: no test for `serve`.
+- [~] A3. `--no-open` starts the server and opens no window.
+  - Status 2026-12-02: no test for `--no-open`.
+- [~] A4. `agent-console open` opens the app and starts the console first when it is not running. `open --browser` opens the browser app window.
+  - Status 2026-12-02: open flow and `--browser` untested (only `ui_command_*`).
+- [x] A5. Browser app window: Chrome, Edge, Chromium or Brave with `--app`. A normal tab when no Chromium browser exists. WSL uses Edge on the Windows side.
+- [x] A6. `agent-console install-launcher` adds "Agent Console" to the Linux app menu.
+- [x] A7. `agent-console doctor` checks: tmux version, config folder, `roots` and `advisorCwd` readable (macOS warning), port free or used by the running console.
+- [x] A8. `agent-console doctor --host <id>` checks one remote host.
+- [x] A9. `agent-console rotate-token` makes a new token.
+- [x] A10. `agent-console hook` and `agent-console mcp` stay as legacy commands. Sessions that started before HTTP hooks and HTTP MCP still use them.
+- [~] A11. `help`, `-h`, `--help` print the usage.
+  - Status 2026-12-02: help text untested.
+- [x] A12. The process reads the `PATH` of the login shell (nvm, fnm, volta, asdf installs of `claude`).
+- [~] A13. One executable file for each OS.
+  - Status 2026-12-02: needs a manual check on macOS and Windows.
 
 ## B. Config, state and files (`src/paths.ts`, `src/store.ts`, `src/dirs.ts`) — phase 2
 
-- [ ] B1. `~/.config/agent-console/config.json`, all keys optional: `roots`, `port` (7878), `advisorCwd`, `guardPatterns`, `templates`, `hookTimeoutSec` (590), `advisorDigestMin` (5), `agents`, `defaultWorkerAgent`, `advisorAgent`, `hosts`.
-- [ ] B2. Default `roots` and `advisorCwd` = the Desktop folder: OneDrive Desktop or `%USERPROFILE%\Desktop` (Windows), `~/Desktop` (macOS), `XDG_DESKTOP_DIR` or `~/Desktop` (Linux), else home.
-- [ ] B3. Token file `~/.config/agent-console/token`, mode 0600.
-- [ ] B4. `state.json`: workers, positions, sizes, links, cut links, activity, steps. Writes are debounced. A flush runs on exit.
-- [ ] B5. Per-session folder `sessions/<id>/` with the hook settings and the MCP config. The app passes them with `--settings` and `--mcp-config`. The app never changes `~/.claude/settings.json`.
-- [ ] B6. The file format of `config.json` and `state.json` stays the same. A `0.7.0` user upgrades with no data loss.
+- [~] B1. `~/.config/agent-console/config.json`, all keys optional: `roots`, `port` (7878), `advisorCwd`, `guardPatterns`, `templates`, `hookTimeoutSec` (590), `advisorDigestMin` (5), `agents`, `defaultWorkerAgent`, `advisorAgent`, `hosts`.
+  - Status 2026-12-02: review #16 (fractional `hookTimeoutSec`), #20 (port parsing) open.
+- [x] B2. Default `roots` and `advisorCwd` = the Desktop folder: OneDrive Desktop or `%USERPROFILE%\Desktop` (Windows), `~/Desktop` (macOS), `XDG_DESKTOP_DIR` or `~/Desktop` (Linux), else home.
+- [x] B3. Token file `~/.config/agent-console/token`, mode 0600.
+- [~] B4. `state.json`: workers, positions, sizes, links, cut links, activity, steps. Writes are debounced. A flush runs on exit.
+  - Status 2026-12-02: 200 ms debounce and exit flush untested.
+- [x] B5. Per-session folder `sessions/<id>/` with the hook settings and the MCP config. The app passes them with `--settings` and `--mcp-config`. The app never changes `~/.claude/settings.json`.
+- [~] B6. The file format of `config.json` and `state.json` stays the same. A `0.7.0` user upgrades with no data loss.
+  - Status 2026-12-02: no raw 0.7.0 upgrade fixture test; review #16, #20 open.
 
 ## C. HTTP and WebSocket contract (`src/server.ts`, `src/types.ts`) — phase 2
 
-- [ ] C1. `GET /?token=` sets the `ac_token` cookie and redirects to `/app`.
-- [ ] C2. Auth by `x-ac-token` header, `token` query or `ac_token` cookie.
-- [ ] C3. Host header check: `127.0.0.1:<port>`, `localhost:<port>` or a tunnel port. The server listens on `127.0.0.1` only.
-- [ ] C4. `/manifest.webmanifest` and `/icon.svg` (PWA install).
-- [ ] C5. `GET /api/health`, `/api/state`, `/api/dirs`, `/api/branches`, `/api/agents`, `/api/repos`, `/api/hosts`, `/api/external`, `/api/workers`.
-- [ ] C6. `POST /api/hosts` (save list, `import`, `<id>/check`, `<id>/connect`, `<id>/disconnect`, `<id>/shell`).
-- [ ] C7. `POST /api/hook`, `/api/tool`, `/api/send`, `/api/links` (connect, `cut`), `/api/needs/<nid>`, `/api/advisor`, `/api/reviewer` (`remove`, `swap-roles`), `/api/external`.
-- [ ] C8. `GET /api/workers/<id>/transcript`, `/docs`, `/send-preview`.
-- [ ] C9. `POST /api/workers` (spawn) and `POST /api/workers/<id>/<action>`: `move`, `resize` (`reset`), `interrupt`, `stop`, `restart` (`resume`), `remove`, `send` (Send to Host: `to`, `brief`, `folder`), `open-editor`.
-- [ ] C10. `/ws/state`: first message `snapshot` (with `version`), then the events `worker`, `removed`, `links`, `needs`, `pulse`, `activity`, `queued`, `steps`, `host`.
-- [ ] C11. `/ws/term/<id>`: raw bytes out; input bytes, `{"resize":[c,r]}` and `{"typing":1}` in.
-- [ ] C12. `/hook/<Event>` for Claude HTTP hooks. `PreToolUse` waits with no time limit.
-- [ ] C13. `/mcp`: MCP over streamable HTTP, header `x-ac-id`.
-- [ ] C14. `/view/<hex>/<id>/<path>`: file viewer content on a separate sandbox origin.
-- [ ] C15. Error codes and error texts stay the same (the web UI and the tests read them).
-- [ ] C16. One contract test suite runs against the Bun server and the Rust server.
+- [x] C1. `GET /?token=` sets the `ac_token` cookie and redirects to `/app`.
+- [x] C2. Auth by `x-ac-token` header, `token` query or `ac_token` cookie.
+- [x] C3. Host header check: `127.0.0.1:<port>`, `localhost:<port>` or a tunnel port. The server listens on `127.0.0.1` only.
+- [x] C4. `/manifest.webmanifest` and `/icon.svg` (PWA install).
+- [~] C5. `GET /api/health`, `/api/state`, `/api/dirs`, `/api/branches`, `/api/agents`, `/api/repos`, `/api/hosts`, `/api/external`, `/api/workers`.
+  - Status 2026-12-02: review #18 (field order) open; `GET /api/workers` untested.
+- [~] C6. `POST /api/hosts` (save list, `import`, `<id>/check`, `<id>/connect`, `<id>/disconnect`, `<id>/shell`).
+  - Status 2026-12-02: review #6 (host pool) open; disconnect untested.
+- [~] C7. `POST /api/hook`, `/api/tool`, `/api/send`, `/api/links` (connect, `cut`), `/api/needs/<nid>`, `/api/advisor`, `/api/reviewer` (`remove`, `swap-roles`), `/api/external`.
+  - Status 2026-12-02: review #19 (send coercion) open.
+- [~] C8. `GET /api/workers/<id>/transcript`, `/docs`, `/send-preview`.
+  - Status 2026-12-02: review #18 (docs `truncated`, sort) open.
+- [~] C9. `POST /api/workers` (spawn) and `POST /api/workers/<id>/<action>`: `move`, `resize` (`reset`), `interrupt`, `stop`, `restart` (`resume`), `remove`, `send` (Send to Host: `to`, `brief`, `folder`), `open-editor`.
+  - Status 2026-12-02: no route test for interrupt, stop, restart, remove, open-editor.
+- [~] C10. `/ws/state`: first message `snapshot` (with `version`), then the events `worker`, `removed`, `links`, `needs`, `pulse`, `activity`, `queued`, `steps`, `host`.
+  - Status 2026-12-02: review #10 (lag, order) open; not all events tested.
+- [~] C11. `/ws/term/<id>`: raw bytes out; input bytes, `{"resize":[c,r]}` and `{"typing":1}` in.
+  - Status 2026-12-02: review #7, #8, #21 open.
+- [~] C12. `/hook/<Event>` for Claude HTTP hooks. `PreToolUse` waits with no time limit.
+  - Status 2026-12-02: review #11 (waiter race), #16 open.
+- [~] C13. `/mcp`: MCP over streamable HTTP, header `x-ac-id`.
+  - Status 2026-12-02: review #12, #13, #14 open.
+- [x] C14. `/view/<hex>/<id>/<path>`: file viewer content on a separate sandbox origin.
+- [~] C15. Error codes and error texts stay the same (the web UI and the tests read them).
+  - Status 2026-12-02: no full comparison with the Bun error texts (B5).
+- [~] C16. One contract test suite runs against the Bun server and the Rust server.
+  - Status 2026-12-02: the shared contract suite does not run on the Rust server yet (B5).
 
 ## D. Sessions, tmux and agents (`src/workers.ts`, `src/tmux.ts`, `src/pty.ts`, `src/agents/*`) — phase 2
 
-- [ ] D1. Each session runs in tmux socket `-L agent-console`, session `ac-<id>`. Manual attach works.
-- [ ] D2. Sessions keep running when the app or the server stops. On start, the app finds the existing sessions (`discover`).
-- [ ] D3. Roles: one advisor, at most one reviewer, many workers, shell boxes.
-- [ ] D4. Status values: `running`, `needs-you`, `waiting`, `done`, `idle`, `stopped`.
-- [ ] D5. Spawn: name, repo, optional prompt, template, agent, agent options, host.
-- [ ] D6. Worktree spawn: new branch from a base branch (local or remote branch list).
-- [ ] D7. Stop, interrupt (Esc to the agent), remove, restart with resume, restart fresh, resume last session.
-- [ ] D8. Claude adapter: `--settings`, `--mcp-config`, permission mode from the template, resume by session id.
-- [ ] D9. Codex adapter: model and reasoning options, bypass mode, trust for the folder, rules through `developer_instructions`, resume.
-- [ ] D10. Fail-closed guard for Codex: no answer from the console = deny.
-- [ ] D11. OTel: add `agent.role`, `agent.name`, `agent.repo` to `OTEL_RESOURCE_ATTRIBUTES`.
-- [ ] D12. Error text in the box when the agent is not on `PATH`, when it exits at once, and when macOS blocks a folder.
-- [ ] D13. Slug and unique id rules for names (`src/slug.ts`).
+- [x] D1. Each session runs in tmux socket `-L agent-console`, session `ac-<id>`. Manual attach works.
+- [x] D2. Sessions keep running when the app or the server stops. On start, the app finds the existing sessions (`discover`).
+- [x] D3. Roles: one advisor, at most one reviewer, many workers, shell boxes.
+- [x] D4. Status values: `running`, `needs-you`, `waiting`, `done`, `idle`, `stopped`.
+- [x] D5. Spawn: name, repo, optional prompt, template, agent, agent options, host.
+- [x] D6. Worktree spawn: new branch from a base branch (local or remote branch list).
+- [~] D7. Stop, interrupt (Esc to the agent), remove, restart with resume, restart fresh, resume last session.
+  - Status 2026-12-02: restart fresh and resume-last success untested.
+- [x] D8. Claude adapter: `--settings`, `--mcp-config`, permission mode from the template, resume by session id.
+- [x] D9. Codex adapter: model and reasoning options, bypass mode, trust for the folder, rules through `developer_instructions`, resume.
+- [x] D10. Fail-closed guard for Codex: no answer from the console = deny.
+- [x] D11. OTel: add `agent.role`, `agent.name`, `agent.repo` to `OTEL_RESOURCE_ATTRIBUTES`.
+- [x] D12. Error text in the box when the agent is not on `PATH`, when it exits at once, and when macOS blocks a folder.
+- [x] D13. Slug and unique id rules for names (`src/slug.ts`).
 
 ## E. Hooks, guard and Needs You (`src/hookserver.ts`, `src/guard.ts`, `src/hook.ts`) — phase 2
 
-- [ ] E1. Hook events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SubagentStop`, `SessionEnd`.
-- [ ] E2. `SessionStart` uses a `curl` command hook (Claude skips HTTP hooks on that event).
+- [x] E1. Hook events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SubagentStop`, `SessionEnd`.
+- [x] E2. `SessionStart` uses a `curl` command hook (Claude skips HTTP hooks on that event).
 - [x] E3. Bash fail-safe: removed in v0.7.1. Do not port it. The HTTP PreToolUse hook is the only guard.
-- [ ] E4. Default guard patterns: `git push`, `az pipelines … run`, `az pipelines runs … approv…`, `terraform apply`. Plus `guardPatterns` from config. A bad regex is skipped.
-- [ ] E5. A guarded command waits for Allow or Deny. `hookTimeoutSec` sets the limit.
-- [ ] E6. Need kinds: `guard` (Allow, Deny), `question` (Answer text), `permission` (Open the terminal), `waiting`.
-- [ ] E7. Needs clear when the session moves on (for example, a new prompt or a tool end).
-- [ ] E8. Tool start and tool end tracking, used by the message queue (H3).
+- [x] E4. Default guard patterns: `git push`, `az pipelines … run`, `az pipelines runs … approv…`, `terraform apply`. Plus `guardPatterns` from config. A bad regex is skipped.
+- [~] E5. A guarded command waits for Allow or Deny. `hookTimeoutSec` sets the limit.
+  - Status 2026-12-02: review #11 (waiter race), #16 (fractional timeout) open.
+- [~] E6. Need kinds: `guard` (Allow, Deny), `question` (Answer text), `permission` (Open the terminal), `waiting`.
+  - Status 2026-12-02: review #11 (waiter race) open.
+- [x] E7. Needs clear when the session moves on (for example, a new prompt or a tool end).
+- [x] E8. Tool start and tool end tracking, used by the message queue (H3).
 
 ## F. MCP tools and roles (`src/tools.ts`, `src/mcp.ts`) — phase 2
 
-- [ ] F1. Advisor tools: `list_workers`, `read_worker`, `send_to_worker`, `spawn_worker`, `stop_worker`, `interrupt_worker`, `connect`, `disconnect`, `ask_user`, `ask_second_opinion`.
-- [ ] F2. Reviewer tools: `list_workers`, `read_worker`, `advise`.
-- [ ] F3. Worker tools: `send_message`, `list_connections`.
-- [ ] F4. Every call is checked against the role table first. Same refusal texts.
-- [ ] F5. The advisor cannot re-make a link that the user cut.
-- [ ] F6. The reviewer links only to the advisor. `ask_second_opinion` with no reviewer gives the same error text.
-- [ ] F7. MCP server name `agent-console`, version = app version.
+- [x] F1. Advisor tools: `list_workers`, `read_worker`, `send_to_worker`, `spawn_worker`, `stop_worker`, `interrupt_worker`, `connect`, `disconnect`, `ask_user`, `ask_second_opinion`.
+- [x] F2. Reviewer tools: `list_workers`, `read_worker`, `advise`.
+- [x] F3. Worker tools: `send_message`, `list_connections`.
+- [x] F4. Every call is checked against the role table first. Same refusal texts.
+- [x] F5. The advisor cannot re-make a link that the user cut.
+- [x] F6. The reviewer links only to the advisor. `ask_second_opinion` with no reviewer gives the same error text.
+- [x] F7. MCP server name `agent-console`, version = app version.
 
 ## G. Links and messages (`src/workers.ts`) — phase 2
 
-- [ ] G1. Links between boxes, made by the advisor or by you. Cut links are kept in `cut`.
-- [ ] G2. A message from a box to a box needs a link (except advisor to worker).
-- [ ] G3. Pulse event on each message (the canvas animates the link).
-- [ ] G4. Messages are one line. Line breaks and control characters become spaces or are removed.
-- [ ] G5. Reviewer answers arrive at the lead as `[from Reviewer] …`.
+- [x] G1. Links between boxes, made by the advisor or by you. Cut links are kept in `cut`.
+- [x] G2. A message from a box to a box needs a link (except advisor to worker).
+- [~] G3. Pulse event on each message (the canvas animates the link).
+  - Status 2026-12-02: review #10 (event order, lag) open.
+- [x] G4. Messages are one line. Line breaks and control characters become spaces or are removed.
+- [x] G5. Reviewer answers arrive at the lead as `[from Reviewer] …`.
 
 ## H. Command bar and delivery (`web/app.ts`, `src/workers.ts`) — phase 1 (UI), phase 2 (core)
 
-- [ ] H1. Plain text goes to the advisor. `@name text` goes to one worker. `@reviewer text` goes to the reviewer.
-- [ ] H2. With a selection, the text goes to each selected box.
-- [ ] H3. Queue: a message waits while the user types in that box or a tool runs. The box shows the queued count.
-- [ ] H4. A linked session refuses send with "type in its own tab, or Move into Console".
+- [~] H1. Plain text goes to the advisor. `@name text` goes to one worker. `@reviewer text` goes to the reviewer.
+  - Status 2026-12-02: no `@reviewer` test; the app uses the Bun server until B6.
+- [x] H2. With a selection, the text goes to each selected box.
+- [~] H3. Queue: a message waits while the user types in that box or a tool runs. The box shows the queued count.
+  - Status 2026-12-02: queued count in the UI untested; B6.
+- [~] H4. A linked session refuses send with "type in its own tab, or Move into Console".
+  - Status 2026-12-02: UI error for a linked card untested; B6.
 
 ## I. Advisor and reviewer seats (`src/advisor.ts`, `src/digest.ts`) — phase 2 core, phase 3 UI
 
-- [ ] I1. Top bar "Advisor: <agent> ▾" switch with a confirm click.
-- [ ] I2. Each agent keeps its own conversation in the seat (`lastSessions`). Switch back resumes it.
-- [ ] I3. Add Reviewer… (pick the agent), Remove Reviewer, Swap Roles (each seat resumes its own session).
-- [ ] I4. Status digest every `advisorDigestMin` minutes: one line for each worker. Nothing is sent when nothing changed.
-- [ ] I5. Removing the advisor keeps the user cuts of its worker links.
+- [~] I1. Top bar "Advisor: <agent> ▾" switch with a confirm click.
+  - Status 2026-12-02: `dialogs.rs` is not wired into the app; no UI test.
+- [x] I2. Each agent keeps its own conversation in the seat (`lastSessions`). Switch back resumes it.
+- [~] I3. Add Reviewer… (pick the agent), Remove Reviewer, Swap Roles (each seat resumes its own session).
+  - Status 2026-12-02: UI untested; B6.
+- [x] I4. Status digest every `advisorDigestMin` minutes: one line for each worker. Nothing is sent when nothing changed.
+- [x] I5. Removing the advisor keeps the user cuts of its worker links.
 
 ## J. Steps and Flow (`src/steps.ts`, `src/chatlist.ts`, `web/flow.ts`) — phase 1 (UI), phase 2 (core)
 
-- [ ] J1. Steps from a Markdown checklist in the transcript (`- [ ] 1. …`, `1. [x] …`, `[~]`).
-- [ ] J2. Steps from `TodoWrite` and `TaskCreate`/`TaskUpdate`.
-- [ ] J3. With no checklist: one step for each prompt.
-- [ ] J4. Each step: state (done ✓, running, next), time on the right, tool calls (✓ / ▶) and result on hover.
-- [ ] J5. KPI strip and advisor box KPIs: agents running, steps done, needs you, longest step, finished. Hover shows the current step of each agent.
-- [ ] J6. Global switch Terminals | Flow. Per-box ⇄ switch. The choice is saved on this client.
-- [ ] J7. Codex boxes and remote boxes show no steps (same as `0.7.0`).
+- [x] J1. Steps from a Markdown checklist in the transcript (`- [ ] 1. …`, `1. [x] …`, `[~]`).
+- [x] J2. Steps from `TodoWrite` and `TaskCreate`/`TaskUpdate`.
+- [x] J3. With no checklist: one step for each prompt.
+- [~] J4. Each step: state (done ✓, running, next), time on the right, tool calls (✓ / ▶) and result on hover.
+  - Status 2026-12-02: `flow.rs` is not wired into the app; hover untested.
+- [~] J5. KPI strip and advisor box KPIs: agents running, steps done, needs you, longest step, finished. Hover shows the current step of each agent.
+  - Status 2026-12-02: `kpis.rs` is not wired into the app; hover untested.
+- [~] J6. Global switch Terminals | Flow. Per-box ⇄ switch. The choice is saved on this client.
+  - Status 2026-12-02: the Map/Flow switch is not wired; the choice is not saved.
+- [~] J7. Codex boxes and remote boxes show no steps (same as `0.7.0`).
+  - Status 2026-12-02: no code or test that skips steps for Codex or remote boxes.
 
 ## K. Canvas and boxes (`web/canvas.ts`, `web/app.ts`, `web/lanes.ts`, `web/restore.ts`) — phase 1
 
-- [ ] K1. Infinite canvas: pan, zoom (buttons and Ctrl+wheel), Fit All (`F`), Auto Layout.
-- [ ] K2. Group by Host: one lane for each host with a light frame. Boxes stay draggable.
-- [ ] K3. Box: title bar (drag to move, double-click to focus, Shift/Ctrl/Cmd+click to select), host badge, status, queued count.
-- [ ] K4. Box buttons: Focus ⤢, ⇄, More ⋯, purple ● port (drag to another box to connect), resize grip (double-click resets). Size is saved.
-- [ ] K5. Live mini terminal in each box (font 8, scrollback 100). Wheel scrolls the terminal. Ctrl+wheel zooms the canvas. A hidden window stops the stream. On resume, the server sends a fresh screen.
-- [ ] K6. Click a link line to cut it ("Cut Connection").
-- [ ] K7. ⋯ menu of a worker: Add to Selection, Focus Terminal, Interrupt, Restart (Resume), Resume Last Session, Start Fresh, Stop, Open in VS Code, Remove Worker.
-- [ ] K8. ⋯ menu of the advisor: also Add Reviewer…, Remove Reviewer, Swap Roles.
-- [ ] K9. ⋯ menu of a linked card: Move into Console, Add to Selection, Open in VS Code, Unlink (Keeps It Running).
-- [ ] K10. Keys: `/` focuses the command bar, `A` selects all, `F` focuses one selected box or fits all, `1`–`9` focus a box, Esc clears.
-- [ ] K11. Select All, Clear Selection, Selection panel.
-- [ ] K12. Restore on start: pan/zoom, selection and the open focus terminal.
+- [~] K1. Infinite canvas: pan, zoom (buttons and Ctrl+wheel), Fit All (`F`), Auto Layout.
+  - Status 2026-12-02: Auto Layout not wired; GUI untested.
+- [~] K2. Group by Host: one lane for each host with a light frame. Boxes stay draggable.
+  - Status 2026-12-02: `lanes.rs` and the toggle are not wired into the app.
+- [~] K3. Box: title bar (drag to move, double-click to focus, Shift/Ctrl/Cmd+click to select), host badge, status, queued count.
+  - Status 2026-12-02: no test or recorded check.
+- [~] K4. Box buttons: Focus ⤢, ⇄, More ⋯, purple ● port (drag to another box to connect), resize grip (double-click resets). Size is saved.
+  - Status 2026-12-02: Focus and swap buttons, GUI behaviour unproven.
+- [~] K5. Live mini terminal in each box (font 8, scrollback 100). Wheel scrolls the terminal. Ctrl+wheel zooms the canvas. A hidden window stops the stream. On resume, the server sends a fresh screen.
+  - Status 2026-12-02: stop for hidden window, wheel, font 8 unproven.
+- [x] K6. Click a link line to cut it ("Cut Connection").
+- [x] K7. ⋯ menu of a worker: Add to Selection, Focus Terminal, Interrupt, Restart (Resume), Resume Last Session, Start Fresh, Stop, Open in VS Code, Remove Worker.
+- [x] K8. ⋯ menu of the advisor: also Add Reviewer…, Remove Reviewer, Swap Roles.
+- [x] K9. ⋯ menu of a linked card: Move into Console, Add to Selection, Open in VS Code, Unlink (Keeps It Running).
+- [~] K10. Keys: `/` focuses the command bar, `A` selects all, `F` focuses one selected box or fits all, `1`–`9` focus a box, Esc clears.
+  - Status 2026-12-02: keys handled in `canvas.rs`; no test or recorded check.
+- [~] K11. Select All, Clear Selection, Selection panel.
+  - Status 2026-12-02: no Clear Selection button; untested.
+- [~] K12. Restore on start: pan/zoom, selection and the open focus terminal.
+  - Status 2026-12-02: `restore.rs` is not wired into the app.
 - [ ] K13. Drop a file on a terminal: the path is typed (the file content is not read).
-- [ ] K14. Two clients on one box: the last client that fits the terminal sets the size.
+  - Status 2026-12-02: no file-drop handler in `ac-ui`.
+- [~] K14. Two clients on one box: the last client that fits the terminal sets the size.
+  - Status 2026-12-02: two-client "last wins" rule untested.
 
 ## L. Focus mode, details and file viewer (`web/term.ts`, `web/viewer.ts`, `src/viewer.ts`, `src/docpath.ts`) — phase 1
 
-- [ ] L1. Full-size terminal (font 14, scrollback 5000, cursor blink). It resizes the PTY and gives the box size back on close.
-- [ ] L2. Leave with Shift+Esc or Back to Map. Plain Esc goes to the agent.
-- [ ] L3. Focus header: Files, Details, Interrupt, Open in VS Code, Send to Host…, Stop.
-- [ ] L4. Details panel: activity and data of the box (show or hide).
-- [ ] L5. Bracketed paste. Typing and paste send the typing signal.
-- [ ] L6. Files: list of `.md` and `.html` below the worker folder, newest first, filter box. No hidden files. `.gitignore` applies in a Git repo.
-- [ ] L7. Markdown in GitHub style: tables, task lists, code blocks, `mermaid` diagrams.
-- [ ] L8. HTML files shown as pages. Source button shows plain text.
-- [ ] L9. Click a `.md` or `.html` path in the focus terminal to open it in the viewer.
-- [ ] L10. Sandbox: each file has its own origin. A script in a file cannot read the token or call the API.
-- [ ] L11. Esc closes the viewer. The terminal keeps running.
-- [ ] L12. Files for remote workers through SSH (`src/remotefs.ts`).
+- [~] L1. Full-size terminal (font 14, scrollback 5000, cursor blink). It resizes the PTY and gives the box size back on close.
+  - Status 2026-12-02: no cursor blink; untested.
+- [~] L2. Leave with Shift+Esc or Back to Map. Plain Esc goes to the agent.
+  - Status 2026-12-02: Shift+Esc untested.
+- [~] L3. Focus header: Files, Details, Interrupt, Open in VS Code, Send to Host…, Stop.
+  - Status 2026-12-02: Files and Send to Host are not in the focus header.
+- [~] L4. Details panel: activity and data of the box (show or hide).
+  - Status 2026-12-02: details panel untested.
+- [~] L5. Bracketed paste. Typing and paste send the typing signal.
+  - Status 2026-12-02: typing signal untested.
+- [~] L6. Files: list of `.md` and `.html` below the worker folder, newest first, filter box. No hidden files. `.gitignore` applies in a Git repo.
+  - Status 2026-12-02: `files_view.rs` is not wired; no Files button.
+- [~] L7. Markdown in GitHub style: tables, task lists, code blocks, `mermaid` diagrams.
+  - Status 2026-12-02: not wired; Mermaid opens the browser.
+- [~] L8. HTML files shown as pages. Source button shows plain text.
+  - Status 2026-12-02: HTML opens the browser; not wired.
+- [~] L9. Click a `.md` or `.html` path in the focus terminal to open it in the viewer.
+  - Status 2026-12-02: click on a doc link in the terminal is not wired.
+- [~] L10. Sandbox: each file has its own origin. A script in a file cannot read the token or call the API.
+  - Status 2026-12-02: server only; the app does not reach the viewer.
+- [~] L11. Esc closes the viewer. The terminal keeps running.
+  - Status 2026-12-02: not wired; Esc untested.
+- [~] L12. Files for remote workers through SSH (`src/remotefs.ts`).
+  - Status 2026-12-02: not wired; no remote view test.
 
 ## M. Side panels and dialogs (`web/index.html`, `web/app.ts`) — phase 1 (needs), phase 3 (rest)
 
-- [ ] M1. Needs You panel with Allow, Deny, Answer, Open.
-- [ ] M2. Activity feed.
-- [ ] M3. Hosts summary in the side panel.
-- [ ] M4. Add Worker: host, agent, model and options, repository list, Browse Folders…, new worktree branch, from branch, template, Start Worker.
-- [ ] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
-- [ ] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
+- [x] M1. Needs You panel with Allow, Deny, Answer, Open.
+- [~] M2. Activity feed.
+  - Status 2026-12-02: feed rendering untested.
+- [~] M3. Hosts summary in the side panel.
+  - Status 2026-12-02: `hosts_ui.rs` is not wired; no side-panel summary.
+- [~] M4. Add Worker: host, agent, model and options, repository list, Browse Folders…, new worktree branch, from branch, template, Start Worker.
+  - Status 2026-12-02: `add_worker.rs` is not wired into the app.
+- [~] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
+  - Status 2026-12-02: not wired; remote and hidden folders untested in the UI.
+- [~] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
+  - Status 2026-12-02: `ImportDialog` is not wired.
 - [ ] M7. Linked card: shows the latest messages from the transcript, polls the session status.
-- [ ] M8. Theme: Auto, Light, Dark.
-- [ ] M9. Version in the header. "Reload for vX" when the client is older than the server.
-- [ ] M10. Server connection state (● live, ● offline) and auto reconnect.
+  - Status 2026-12-02: only a static "Linked session" text; no messages or status poll.
+- [~] M8. Theme: Auto, Light, Dark.
+  - Status 2026-12-02: the canvas uses `theme::dark()` only; no toggle.
+- [~] M9. Version in the header. "Reload for vX" when the client is older than the server.
+  - Status 2026-12-02: no "Reload for vX"; the version label is not wired.
+- [x] M10. Server connection state (● live, ● offline) and auto reconnect.
 
 ## N. Remote hosts (`src/hosts.ts`, `src/ssh.ts`, `src/hostpool.ts`, `src/hostcheck.ts`, `src/sendtohost.ts`) — phase 2 core, phase 3 UI
 
-- [ ] N1. Hosts dialog: table (Name, Server, Group, Labels, Status, Workers), + Add Host, Import `~/.ssh/config`, Edit, Run Doctor, Open Shell, double-click to connect.
-- [ ] N2. Host editor tabs Basic, Advanced, Behaviour, Notes: name, SSH alias or `user@host`, port, key file, ProxyJump, repo folders, tunnel port, group, labels, colour, auto connect, reconnect, sleep warning. Test Connection, Save, Save and Connect.
-- [ ] N3. No passwords: a `password` key is refused. Duplicate ids are refused.
-- [ ] N4. SSH master connection with `BatchMode`. Reverse tunnel on `127.0.0.1:<tunnelPort>` carries hooks and MCP. Port-in-use error names the port.
-- [ ] N5. Host state events with latency and last error. Auto reconnect. Boxes show "Host offline". Dead master detection. No orphan master after a crash.
-- [ ] N6. Remote spawn, stop, remove and restart in the host tmux. Remote dirs, branches and repos.
-- [ ] N7. Shell box: login shell on the host, no agent, no links, no agent access.
-- [ ] N8. Send to Host: preflight checks, git bundle of the branch, patch of tracked changes (UTF-8), brief, optional Extra folder by `rsync` 3.0+ (home and hidden home folders refused). A free new host branch (`name`, `name-host`, `-2` …). Step results in the dialog.
-- [ ] N9. Every remote argument is shell-quoted (`src/shq.ts`).
-- [ ] N10. Token on the host in files with mode 600.
+- [~] N1. Hosts dialog: table (Name, Server, Group, Labels, Status, Workers), + Add Host, Import `~/.ssh/config`, Edit, Run Doctor, Open Shell, double-click to connect.
+  - Status 2026-12-02: `hosts_ui.rs` dialog is not wired into the app; no manual check.
+- [~] N2. Host editor tabs Basic, Advanced, Behaviour, Notes: name, SSH alias or `user@host`, port, key file, ProxyJump, repo folders, tunnel port, group, labels, colour, auto connect, reconnect, sleep warning. Test Connection, Save, Save and Connect.
+  - Status 2026-12-02: host editor is not wired into the app; no manual check.
+- [x] N3. No passwords: a `password` key is refused. Duplicate ids are refused.
+- [x] N4. SSH master connection with `BatchMode`. Reverse tunnel on `127.0.0.1:<tunnelPort>` carries hooks and MCP. Port-in-use error names the port.
+- [~] N5. Host state events with latency and last error. Auto reconnect. Boxes show "Host offline". Dead master detection. No orphan master after a crash.
+  - Status 2026-12-02: review #6 (host pool) open; no orphan-master crash test.
+- [~] N6. Remote spawn, stop, remove and restart in the host tmux. Remote dirs, branches and repos.
+  - Status 2026-12-02: review #2 (spawn ids) open; restart on a host untested.
+- [x] N7. Shell box: login shell on the host, no agent, no links, no agent access.
+- [~] N8. Send to Host: preflight checks, git bundle of the branch, patch of tracked changes (UTF-8), brief, optional Extra folder by `rsync` 3.0+ (home and hidden home folders refused). A free new host branch (`name`, `name-host`, `-2` …). Step results in the dialog.
+  - Status 2026-12-02: the Send to Host dialog is not wired; the app uses the Bun server until B6.
+- [x] N9. Every remote argument is shell-quoted (`src/shq.ts`).
+- [x] N10. Token on the host in files with mode 600.
 
 ## P. Desktop shell (`desktop/src/bun/index.ts`) — phase 1
 
-- [ ] P1. Starts the console server when it is not running, then shows the canvas.
-- [ ] P2. Tray: Open Agent Console, Open in Browser, Retry, Quit (Sessions Keep Running). Closing the window keeps the tray.
-- [ ] P3. One copy: a second start brings the window to the front (Unix socket `desktop.sock`).
-- [ ] P4. Window size and position saved in `desktop-window.json`.
-- [ ] P5. Error page with Retry when the server does not start.
-- [ ] P6. App icon at 32, 256 and 512 px. macOS iconset.
+- [~] P1. Starts the console server when it is not running, then shows the canvas.
+  - Status 2026-12-02: server start untested (phase 1 lists it as done).
+- [~] P2. Tray: Open Agent Console, Open in Browser, Retry, Quit (Sessions Keep Running). Closing the window keeps the tray.
+  - Status 2026-12-02: menu untested; macOS and Windows not checked.
+- [~] P3. One copy: a second start brings the window to the front (Unix socket `desktop.sock`).
+  - Status 2026-12-02: untested; Unix only; it shares `desktop.sock` with the Electrobun app.
+- [x] P4. Window size and position saved in `desktop-window.json`.
+- [~] P5. Error page with Retry when the server does not start.
+  - Status 2026-12-02: not a page; Retry only in the tray; untested.
+- [~] P6. App icon at 32, 256 and 512 px. macOS iconset.
+  - Status 2026-12-02: no 256 or 512 px icon; no macOS iconset.
 
 ## Q. Packaging and release (`.github/workflows`, `scripts/build.ts`) — phase 4
 
 - [ ] Q1. Linux AppImage and `.deb` (installs the command and the app menu entry).
+  - Status 2026-12-02: only `.tar.gz`; no AppImage or `.deb`.
 - [ ] Q2. macOS `.dmg` (arm64) and CLI archives for darwin-arm64 and darwin-x64.
-- [ ] Q3. Windows `.msi` (new in the native app; workers through WSL or a remote host).
-- [ ] Q4. `SHA256SUMS` file.
-- [ ] Q5. Release notes in `release-notes/vX.Y.Z.md`.
-- [ ] Q6. Bun and Electrobun removed from the release workflow.
+  - Status 2026-12-02: no `.dmg`; no CLI archives.
+- [~] Q3. Windows `.msi` (new in the native app; workers through WSL or a remote host).
+  - Status 2026-12-02: no `.msi`; WSL path not done.
+- [~] Q4. `SHA256SUMS` file.
+  - Status 2026-12-02: no recorded run or check.
+- [~] Q5. Release notes in `release-notes/vX.Y.Z.md`.
+  - Status 2026-12-02: notes are `native-vX.Y.Z.md`; CI check only.
+- [~] Q6. Bun and Electrobun removed from the release workflow.
+  - Status 2026-12-02: `release.yml` still uses Bun; `build-web.sh` needs Bun.
 
 ---
 
