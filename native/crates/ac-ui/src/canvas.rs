@@ -12,13 +12,15 @@ use ac_client::{ClientEvent, Command, ConnState, Endpoint, NeedKind, Worker};
 use ac_term::TermGrid;
 use async_channel::Sender;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, SharedString, Window,
-    div, prelude::*, px,
+    App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, ScrollDelta,
+    ScrollEvent, SharedString, Window, canvas, div, point, prelude::*, px,
 };
 
 use crate::camera::{Box2, Camera, Pt};
 use crate::input::{InputEvent, TextInput};
+use crate::links::{self, Curve, WireStyle};
+use crate::menus::{self, Action};
 use crate::needs::{self, NeedAction};
 use crate::sendbox;
 use crate::term_view::{Fit, TermView, cell_width, line_height};
@@ -74,6 +76,97 @@ enum Drag {
         start: Pt,
         orig: Camera,
     },
+    /// A drag from the port of a box. `to` is the pointer, in canvas pixels.
+    Connect {
+        from: String,
+        to: Pt,
+    },
+}
+
+/// What a popup shows.
+#[derive(Clone)]
+enum PopKind {
+    /// The popup of a wire (Cut Connection).
+    Link { a: String, b: String },
+    /// The ⋯ More menu of a box.
+    Node { id: String },
+    /// The agent picker of Add Reviewer….
+    Reviewer,
+}
+
+/// A popup on the canvas (web `.pop`). `x` and `y` are in canvas pixels.
+#[derive(Clone)]
+struct Pop {
+    x: f32,
+    y: f32,
+    kind: PopKind,
+    /// The item that waits for a second click, and the time of the first click.
+    armed: Option<(Action, Instant)>,
+    /// Move into Console was confirmed.
+    moving: bool,
+}
+
+/// What a click on a popup row does.
+enum RowAct {
+    Cut(String, String),
+    Node(Action),
+    Agent(&'static str),
+}
+
+struct Row {
+    label: String,
+    danger: bool,
+    act: RowAct,
+}
+
+/// One wire to paint, in canvas pixels.
+struct WireDraw {
+    c: Curve,
+    color: Hsla,
+    width: f32,
+    dashed: bool,
+}
+
+/// Paint the wires, the pulse dots and the temporary wire (a `gpui::canvas` paint step).
+fn paint_wires(
+    bounds: Bounds<Pixels>,
+    wires: &[WireDraw],
+    dots: &[(Pt, f32, Hsla)],
+    z: f32,
+    window: &mut Window,
+) {
+    let o = bounds.origin;
+    let at = |p: Pt| point(o.x + px(p.x), o.y + px(p.y));
+    for w in wires {
+        let mut b = PathBuilder::stroke(px(w.width));
+        if w.dashed {
+            b = b.dash_array(&[px(links::DASH.0 * z), px(links::DASH.1 * z)]);
+        }
+        b.move_to(at(w.c[0]));
+        b.cubic_bezier_to(at(w.c[3]), at(w.c[1]), at(w.c[2]));
+        if let Ok(path) = b.build() {
+            window.paint_path(path, w.color);
+        }
+    }
+    for (c, r, color) in dots {
+        let mut b = PathBuilder::fill();
+        for i in 0..24 {
+            let a = i as f32 / 24. * std::f32::consts::TAU;
+            let p = at(Pt {
+                x: c.x + r * a.cos(),
+                y: c.y + r * a.sin(),
+            });
+            if i == 0 {
+                b.move_to(p);
+            } else {
+                b.line_to(p);
+            }
+        }
+        b.close();
+        if let Ok(path) = b.build() {
+            window.paint_path(path, *color);
+        }
+    }
 }
 
 pub struct ConsoleApp {
@@ -106,6 +199,14 @@ pub struct ConsoleApp {
     cmd: Entity<TextInput>,
     /// The answer field of each question need, by need id.
     answers: HashMap<String, Entity<TextInput>>,
+    /// The open popup: a wire menu, a box menu or the reviewer picker.
+    pop: Option<Pop>,
+    /// The pulse dots that run now: sender, receiver, start time.
+    pulses: Vec<(String, String, Instant)>,
+    /// The wires in the talk style, by link key, with the time of the last pulse.
+    talking: HashMap<String, Instant>,
+    /// True while the animation loop runs.
+    anim_on: bool,
 }
 
 fn pt(p: Point<Pixels>) -> Pt {
@@ -165,6 +266,10 @@ impl ConsoleApp {
             ep,
             cmd,
             answers: HashMap::new(),
+            pop: None,
+            pulses: Vec::new(),
+            talking: HashMap::new(),
+            anim_on: false,
         }
     }
 
@@ -215,6 +320,20 @@ impl ConsoleApp {
                     }
                     cx.notify();
                 }
+                Changed::Pulse(from, to) => {
+                    let k = links::link_key(&from, &to);
+                    self.talking.insert(k.clone(), Instant::now());
+                    let wired = self
+                        .console
+                        .links
+                        .iter()
+                        .any(|l| links::link_key(&l.a, &l.b) == k);
+                    if wired {
+                        self.pulses.push((from, to, Instant::now()));
+                    }
+                    self.start_anim(cx);
+                    cx.notify();
+                }
                 _ => cx.notify(),
             },
             ClientEvent::Term { id, bytes } => {
@@ -243,6 +362,59 @@ impl ConsoleApp {
                 cx.notify();
             }
         }
+    }
+
+    /// Repaint each 16 ms while a pulse dot runs or a wire is in the talk style.
+    fn start_anim(&mut self, cx: &mut Context<Self>) {
+        if self.anim_on {
+            return;
+        }
+        self.anim_on = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let go = this.update(cx, |this, cx| {
+                    let now = Instant::now();
+                    let ms = |t: &Instant| now.duration_since(*t).as_secs_f32() * 1000.;
+                    this.pulses.retain(|(_, _, t)| ms(t) < links::PULSE_MS);
+                    this.talking.retain(|_, t| links::is_talking(ms(t)));
+                    this.anim_on = !this.pulses.is_empty() || !this.talking.is_empty();
+                    cx.notify();
+                    this.anim_on
+                });
+                if !matches!(go, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// A window point as a canvas point (the canvas starts below the top bar).
+    fn canvas_pt(p: Pt) -> Pt {
+        Pt {
+            x: p.x,
+            y: p.y - TOP_H,
+        }
+    }
+
+    /// Each wire as a curve in canvas pixels.
+    fn wire_curves(&self) -> Vec<(ac_client::Link, Curve)> {
+        self.console
+            .links
+            .iter()
+            .filter_map(|l| {
+                let a = self.rect(self.console.workers.get(&l.a)?);
+                let b = self.rect(self.console.workers.get(&l.b)?);
+                let c = links::curve(&a, &b);
+                Some((
+                    l.clone(),
+                    links::map_curve(&c, |p| self.cam.world_to_screen(p)),
+                ))
+            })
+            .collect()
     }
 
     fn rect(&self, w: &Worker) -> Box2 {
@@ -347,6 +519,32 @@ impl ConsoleApp {
     // ---------- pointer ----------
 
     fn on_bg_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.pop = None;
+        self.last_error = None;
+        let p = Self::canvas_pt(pt(e.position));
+        let curves = self.wire_curves();
+        let keyed: Vec<(String, Curve)> = curves
+            .iter()
+            .map(|(l, c)| (links::link_key(&l.a, &l.b), *c))
+            .collect();
+        if let Some(k) = links::hit_link(&keyed, p, links::HIT_PX)
+            && let Some((l, _)) = curves
+                .iter()
+                .find(|(l, _)| links::link_key(&l.a, &l.b) == k)
+        {
+            self.pop = Some(Pop {
+                x: p.x,
+                y: p.y,
+                kind: PopKind::Link {
+                    a: l.a.clone(),
+                    b: l.b.clone(),
+                },
+                armed: None,
+                moving: false,
+            });
+            cx.notify();
+            return;
+        }
         self.drag = Some(Drag::Pan {
             start: pt(e.position),
             orig: self.cam,
@@ -362,6 +560,9 @@ impl ConsoleApp {
         let p = pt(e.position);
         let z = self.cam.zoom;
         match d {
+            Drag::Connect { to, .. } => {
+                *to = Self::canvas_pt(p);
+            }
             Drag::Pan { start, orig } => {
                 self.cam.x = orig.x + (p.x - start.x);
                 self.cam.y = orig.y + (p.y - start.y);
@@ -407,8 +608,15 @@ impl ConsoleApp {
         cx.notify();
     }
 
-    fn on_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_up(&mut self, e: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         match self.drag.take() {
+            Some(Drag::Connect { from, .. }) => {
+                let world = self.cam.screen_to_world(Self::canvas_pt(pt(e.position)));
+                if let Some(to) = links::drop_target(&self.boxes(), &from, world) {
+                    let (path, body) = links::connect_body(&from, &to);
+                    self.post(path, body);
+                }
+            }
             Some(Drag::Move {
                 id, moved: true, ..
             }) => {
@@ -634,11 +842,58 @@ impl ConsoleApp {
                     .child("⚠"),
             );
         }
+        // The Focus and More buttons at the right of the title bar (web `.ib`).
+        let ink = t.ink;
+        let hover_bg = t.accent.opacity(0.14);
+        let ib = |key: String, label: &'static str| {
+            div()
+                .id(SharedString::from(key))
+                .px(px(6. * z))
+                .rounded(px(5. * z))
+                .text_color(t.muted)
+                .cursor_pointer()
+                .hover(move |s| s.text_color(ink).bg(hover_bg))
+                .child(label)
+        };
+        let mut head = head.child(div().flex_1());
+        if !w.is_linked() {
+            let fid = id.clone();
+            head = head.child(ib(format!("focus-{id}"), "⤢").on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.pop = None;
+                    this.open_focus(&fid, window, cx);
+                }),
+            ));
+        }
+        let (mid, mx, my) = (
+            id.clone(),
+            s.x + (r.w - 34.) * z,
+            s.y + (HEAD_H - 2.) * z + 4.,
+        );
+        head = head.child(ib(format!("more-{id}"), "⋯").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let same =
+                    matches!(&this.pop, Some(Pop { kind: PopKind::Node { id }, .. }) if *id == mid);
+                this.pop = (!same).then(|| Pop {
+                    x: mx,
+                    y: my,
+                    kind: PopKind::Node { id: mid.clone() },
+                    armed: None,
+                    moving: false,
+                });
+                cx.notify();
+            }),
+        ));
         let id_down = id.clone();
         let head = head.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
+                this.pop = None;
                 if e.click_count >= 2 {
                     this.drag = None;
                     this.open_focus(&id_down, window, cx);
@@ -737,6 +992,7 @@ impl ConsoleApp {
                 }),
             );
         let selected = self.sel.contains(&w.id);
+        let dim = links::dimmed(&self.sel, &self.console.links, &w.id);
         div()
             .id(SharedString::from(format!("node-{id}")))
             .absolute()
@@ -752,10 +1008,317 @@ impl ConsoleApp {
             .rounded(px(10. * z))
             .overflow_hidden()
             .text_color(t.ink)
+            .when(dim, |d| d.opacity(0.35))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(head)
             .child(body)
             .child(grip)
+    }
+
+    /// The port of a box: a ring on the right edge. A drag from it makes a link.
+    fn render_port(&self, w: &Worker, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = &self.theme;
+        let z = self.cam.zoom;
+        let pr = links::port_rect(&self.rect(w));
+        let s = self.cam.world_to_screen(Pt { x: pr.x, y: pr.y });
+        let id = w.id.clone();
+        div()
+            .id(SharedString::from(format!("port-{id}")))
+            .absolute()
+            .left(px(s.x))
+            .top(px(s.y))
+            .size(px(links::PORT_SIZE * z))
+            .rounded_full()
+            .bg(t.panel)
+            .border(px(2. * z))
+            .border_color(t.you)
+            .cursor_crosshair()
+            .opacity(0.55)
+            .hover(|s| s.opacity(1.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.pop = None;
+                    this.drag = Some(Drag::Connect {
+                        from: id.clone(),
+                        to: Self::canvas_pt(pt(e.position)),
+                    });
+                    cx.notify();
+                }),
+            )
+    }
+
+    /// The layer under the boxes: wires, pulse dots and the temporary wire.
+    fn wire_layer(&self) -> impl IntoElement + use<> {
+        let t = &self.theme;
+        let z = self.cam.zoom;
+        let now = Instant::now();
+        let ms = |at: &Instant| now.duration_since(*at).as_secs_f32() * 1000.;
+        let curves = self.wire_curves();
+        let mut wires: Vec<WireDraw> = curves
+            .iter()
+            .map(|(l, c)| {
+                let talk = self
+                    .talking
+                    .get(&links::link_key(&l.a, &l.b))
+                    .is_some_and(|at| links::is_talking(ms(at)));
+                let st: WireStyle = links::wire_style(&l.by, talk);
+                WireDraw {
+                    c: *c,
+                    color: if st.accent {
+                        t.accent
+                    } else if st.you {
+                        t.you
+                    } else {
+                        t.line
+                    },
+                    width: st.width * z,
+                    dashed: st.dashed,
+                }
+            })
+            .collect();
+        let mut dots: Vec<(Pt, f32, Hsla)> = Vec::new();
+        for (from, to, at) in &self.pulses {
+            let k = links::link_key(from, to);
+            if let Some((l, c)) = curves
+                .iter()
+                .find(|(l, _)| links::link_key(&l.a, &l.b) == k)
+                && let Some(p) = links::pulse_pos(c, ms(at), l.a != *from)
+            {
+                // The curve is in canvas pixels already, so the dot size follows the zoom.
+                dots.push((p, links::PULSE_R * z, t.accent));
+            }
+        }
+        if let Some(Drag::Connect { from, to }) = &self.drag
+            && let Some(w) = self.console.workers.get(from)
+        {
+            let (a, _) = links::connect_line(&self.rect(w), *to);
+            let a = self.cam.world_to_screen(a);
+            wires.push(WireDraw {
+                c: [a, a, *to, *to],
+                color: t.you,
+                width: 2. * z,
+                dashed: true,
+            });
+        }
+        canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| paint_wires(bounds, &wires, &dots, z, window),
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// The rows of the open popup, with the caption.
+    fn pop_rows(&self) -> Option<(Option<String>, Vec<Row>)> {
+        let pop = self.pop.as_ref()?;
+        let c = &self.console;
+        let name = |id: &str| {
+            c.workers
+                .get(id)
+                .map(|w| w.name.clone())
+                .unwrap_or_else(|| id.to_string())
+        };
+        Some(match &pop.kind {
+            PopKind::Link { a, b } => {
+                let by = c
+                    .links
+                    .iter()
+                    .find(|l| links::link_key(&l.a, &l.b) == links::link_key(a, b))
+                    .map(|l| l.by.clone())?;
+                (
+                    Some(links::link_caption(&name(a), &name(b), &by)),
+                    vec![Row {
+                        label: links::CUT_LABEL.into(),
+                        danger: true,
+                        act: RowAct::Cut(a.clone(), b.clone()),
+                    }],
+                )
+            }
+            PopKind::Node { id } => {
+                let w = c.workers.get(id)?;
+                let has_rev = c
+                    .workers
+                    .values()
+                    .any(|x| x.role == ac_client::Role::Reviewer);
+                let rows = menus::node_menu(w.is_linked(), w.role, w.status, has_rev)
+                    .into_iter()
+                    .map(|it| {
+                        let armed = pop.armed.is_some_and(|(a, t)| {
+                            a == it.action
+                                && (a != Action::Adopt || t.elapsed().as_millis() < menus::SURE_MS)
+                        });
+                        Row {
+                            label: menus::item_label(&it, armed, pop.moving).into(),
+                            danger: it.danger,
+                            act: RowAct::Node(it.action),
+                        }
+                    })
+                    .collect();
+                (menus::caption(w.is_linked(), w.pid), rows)
+            }
+            PopKind::Reviewer => (
+                Some(menus::REVIEWER_CAPTION.into()),
+                menus::REVIEWER_AGENTS
+                    .iter()
+                    .map(|a| Row {
+                        label: format!("{} {}", a.icon, a.label),
+                        danger: false,
+                        act: RowAct::Agent(a.id),
+                    })
+                    .collect(),
+            ),
+        })
+    }
+
+    /// The popup (web `.pop`): a panel with a caption and one button for each row.
+    fn render_pop(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let (cap, rows) = self.pop_rows()?;
+        let pop = self.pop.as_ref()?;
+        let t = &self.theme;
+        let h = rows.len() as f32 * 28. + if cap.is_some() { 24. } else { 0. } + 8.;
+        let left = pop.x.min(self.viewport.0 - 200.).max(0.);
+        let top = pop.y.min(self.viewport.1 - h - 10.).max(0.);
+        let hover_bg = t.accent.opacity(0.12);
+        let (ink, warn) = (t.ink, t.warn);
+        let mut el = div()
+            .id("pop")
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .min_w(px(190.))
+            .p(px(4.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(t.line)
+            .bg(t.panel)
+            .text_size(px(13.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        if let Some(c) = cap {
+            el = el.child(
+                div()
+                    .px(px(10.))
+                    .py(px(4.))
+                    .text_color(t.muted)
+                    .text_size(px(11.))
+                    .max_w(px(240.))
+                    .child(c),
+            );
+        }
+        for (i, row) in rows.into_iter().enumerate() {
+            el = el.child(
+                div()
+                    .id(SharedString::from(format!("pop-{i}")))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .text_color(if row.danger { warn } else { ink })
+                    .hover(move |s| s.bg(hover_bg))
+                    .child(row.label)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.pop_click(i, window, cx);
+                        }),
+                    ),
+            );
+        }
+        Some(el.into_any_element())
+    }
+
+    /// A click on row `i` of the popup.
+    fn pop_click(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, rows)) = self.pop_rows() else {
+            return;
+        };
+        let Some(row) = rows.into_iter().nth(i) else {
+            return;
+        };
+        match row.act {
+            RowAct::Cut(a, b) => {
+                self.pop = None;
+                let (p, body) = links::cut_body(&a, &b);
+                self.post(p, body);
+            }
+            RowAct::Agent(agent) => {
+                self.pop = None;
+                let (p, body) = menus::add_reviewer_request(agent);
+                self.post(p, body);
+            }
+            RowAct::Node(action) => self.node_action(action, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Run an item of the ⋯ More menu. Some items need a second click.
+    fn node_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pop) = self.pop.clone() else {
+            return;
+        };
+        let PopKind::Node { id } = pop.kind else {
+            return;
+        };
+        let (x, y, armed) = (pop.x, pop.y, pop.armed);
+        let Some(w) = self.console.workers.get(&id).cloned() else {
+            self.pop = None;
+            return;
+        };
+        let has_rev = self
+            .console
+            .workers
+            .values()
+            .any(|x| x.role == ac_client::Role::Reviewer);
+        let items = menus::node_menu(w.is_linked(), w.role, w.status, has_rev);
+        let needs_sure = items
+            .iter()
+            .any(|it| it.action == action && it.sure.is_some());
+        if needs_sure {
+            let ready = armed.is_some_and(|(a, t)| {
+                a == action && (a != Action::Adopt || t.elapsed().as_millis() < menus::SURE_MS)
+            });
+            if !ready {
+                if let Some(p) = &mut self.pop {
+                    p.armed = Some((action, Instant::now()));
+                }
+                return;
+            }
+            if action == Action::Adopt {
+                // The box stays open until the server rebuilds it as a live terminal.
+                if let Some(p) = &mut self.pop {
+                    p.moving = true;
+                }
+                if let Some((path, body)) = menus::request(action, &id, w.pid) {
+                    self.post(path, body);
+                }
+                return;
+            }
+        }
+        self.pop = None;
+        match action {
+            Action::Focus => self.open_focus(&id, window, cx),
+            Action::Select => {
+                if !self.sel.remove(&id) {
+                    self.sel.insert(id);
+                }
+            }
+            Action::AddReviewer => {
+                self.pop = Some(Pop {
+                    x,
+                    y,
+                    kind: PopKind::Reviewer,
+                    armed: None,
+                    moving: false,
+                });
+            }
+            _ => {
+                if let Some((path, body)) = menus::request(action, &id, w.pid) {
+                    self.post(path, body);
+                }
+            }
+        }
     }
 
     fn button(
@@ -997,6 +1560,14 @@ impl ConsoleApp {
     fn render_canvas(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let workers: Vec<Worker> = self.console.workers.values().cloned().collect();
         let boxes: Vec<_> = workers.iter().map(|w| self.render_box(w, cx)).collect();
+        let ports: Vec<_> = workers
+            .iter()
+            .filter(|w| w.kind.as_deref() != Some("shell"))
+            .map(|w| self.render_port(w, cx))
+            .collect();
+        let wires = self.wire_layer();
+        let pop = self.render_pop(cx);
+        let err = self.last_error.clone();
         let empty = workers.is_empty();
         let t = &self.theme;
         div()
@@ -1009,7 +1580,24 @@ impl ConsoleApp {
             .on_mouse_move(cx.listener(Self::on_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
             .on_scroll(cx.listener(Self::on_wheel))
+            .child(wires)
             .children(boxes)
+            .children(ports)
+            .children(pop)
+            .children(err.map(|e| {
+                div()
+                    .absolute()
+                    .left(px(12.))
+                    .bottom(px(12.))
+                    .px_2()
+                    .py_1()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(t.warn)
+                    .bg(t.panel)
+                    .text_size(px(12.))
+                    .child(format!("Error: {e}"))
+            }))
             .when(empty || self.start_error.is_some(), |d| {
                 d.child(div().p_4().text_color(t.muted).child(match (&self.start_error, self.conn) {
                     (Some(e), _) => format!("Agent Console could not start. {e} Fix it, then use Retry in the tray menu."),

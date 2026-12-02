@@ -43,6 +43,27 @@ impl Rest {
         r.json().await.context("parse /api/state")
     }
 
+    /// GET a JSON answer. An error status gives an error with the server's text.
+    pub async fn get(&self, path: &str) -> Result<serde_json::Value> {
+        let r = self
+            .http
+            .get(format!("{}{}", self.ep.base, path))
+            .header("x-ac-token", &self.ep.token)
+            .send()
+            .await?;
+        let status = r.status();
+        let v: serde_json::Value = r.json().await.unwrap_or(serde_json::Value::Null);
+        if !status.is_success() {
+            let msg = v
+                .get("error")
+                .and_then(|e| e.as_str())
+                .map(String::from)
+                .unwrap_or_else(|| v.to_string());
+            bail!("{msg}");
+        }
+        Ok(v)
+    }
+
     /// POST a JSON body. The result is the JSON answer, also for an error status.
     pub async fn post(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value> {
         let r = self
