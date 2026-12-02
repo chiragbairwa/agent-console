@@ -1,4 +1,5 @@
 import type { Activity, Need, Worker } from '../src/types';
+import { setHTML } from './dom';
 import type { Step, StepTrack, ToolCall } from '../src/steps';
 
 /** The flow view: each box shows its steps instead of the terminal, the advisor box and
@@ -158,8 +159,8 @@ export class Flow {
   renderKpis() {
     this.kpis.hidden = !this.anyFlow();
     if (this.kpis.hidden) return;
-    this.kpis.innerHTML = this.kpiData().map(k =>
-      `<div class="kpi ${k.warn ? 'warn' : ''}" data-kpi="${k.key}"><small>${k.label}</small><strong>${esc(k.value)}</strong>${k.sub ? `<span>${esc(k.sub)}</span>` : ''}</div>`).join('');
+    setHTML(this.kpis, this.kpiData().map(k =>
+      `<div class="kpi ${k.warn ? 'warn' : ''}" data-kpi="${k.key}"><small>${k.label}</small><strong>${esc(k.value)}</strong>${k.sub ? `<span>${esc(k.sub)}</span>` : ''}</div>`).join(''));
   }
 
   // ---------- hover card ----------

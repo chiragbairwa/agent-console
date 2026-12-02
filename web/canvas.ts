@@ -1,4 +1,5 @@
 /** Pan / zoom / node positions / wires / minimap. Pure view logic; app.ts owns the data. */
+import { setHTML } from './dom';
 export interface View { x: number; y: number; z: number }
 export interface Pos { id: string; x: number; y: number; el: HTMLElement }
 export interface Wire { a: string; b: string; by: 'advisor' | 'you'; talk?: boolean }
@@ -64,11 +65,11 @@ export class Canvas {
 
   draw() {
     const ns = this.nodes();
-    this.gl.innerHTML = this.wires().map(w => {
+    setHTML(this.gl, this.wires().map(w => {
       const d = this.path(w.a, w.b, ns); if (!d) return '';
       const k = linkKey(w.a, w.b);
       return `<path class="wire ${w.by === 'you' ? 'you' : ''} ${w.talk ? 'talk' : ''}" id="w-${k}" d="${d}"/><path class="hit" data-k="${k}" d="${d}"/>`;
-    }).join('');
+    }).join(''));
     this.drawMini();
   }
 
@@ -110,15 +111,15 @@ export class Canvas {
   }
 
   drawMini() {
-    const ns = this.nodes(); if (!ns.length) { this.mini.innerHTML = ''; return; }
+    const ns = this.nodes(); if (!ns.length) { setHTML(this.mini, ''); return; }
     const b = this.bounds(), W = 180, H = 110, pad = 200;
     const bx = b.x1 - pad, by = b.y1 - pad, s = Math.min(W / (b.x2 - b.x1 + pad * 2), H / (b.y2 - b.y1 + pad * 2));
     const r = this.vp.getBoundingClientRect(), v = this.view;
-    this.mini.innerHTML = ns.map(n => {
+    setHTML(this.mini, ns.map(n => {
       // The status class gives the colour: no getComputedStyle (a style recalc) per box per paint.
       const st = /\bs-([\w-]+)/.exec(n.el.querySelector('.dot')?.getAttribute('class') ?? '')?.[1] ?? '';
       return `<rect x="${(n.x - bx) * s}" y="${(n.y - by) * s}" width="${n.el.offsetWidth * s}" height="${n.el.offsetHeight * s}" rx="2" fill="var(${MINI[st] ?? '--idle'})" opacity=".75"/>`;
-    }).join('') + `<rect x="${(-v.x / v.z - bx) * s}" y="${(-v.y / v.z - by) * s}" width="${r.width / v.z * s}" height="${r.height / v.z * s}" fill="none" stroke="var(--accent)" stroke-width="1.5"/>`;
+    }).join('') + `<rect x="${(-v.x / v.z - bx) * s}" y="${(-v.y / v.z - by) * s}" width="${r.width / v.z * s}" height="${r.height / v.z * s}" fill="none" stroke="var(--accent)" stroke-width="1.5"/>`);
     this.mini.onclick = e => {
       const m = this.mini.getBoundingClientRect();
       const wx = (e.clientX - m.left) / s + bx, wy = (e.clientY - m.top) / s + by;
