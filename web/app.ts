@@ -12,6 +12,7 @@ import { VERSION } from '../src/version';
 import { versionLabel } from './version';
 import { DocViewer } from './viewer';
 import { relInside } from '../src/docpath';
+import { setClass, setHTML, setText } from './dom';
 
 /** One agent from GET /api/agents. */
 interface AgentOpt { key: string; label: string; kind: 'select' | 'text'; choices?: string[]; default?: string }
@@ -127,26 +128,27 @@ async function moveIntoConsole(w: Worker, btn: HTMLElement) {
 function renderNode(w: Worker) {
   const d = nodeEl(w);
   d.style.left = `${w.x}px`; d.style.top = `${w.y}px`;
-  (d.querySelector('.dot') as HTMLElement).className = `dot s-${w.status}`;
-  (d.querySelector('b') as HTMLElement).textContent = w.name;
-  (d.querySelector('.repo') as HTMLElement).textContent = [w.repo, w.branch].filter(Boolean).join(' · ');
-  (d.querySelector('.task') as HTMLElement).textContent = w.task;
-  (d.querySelector('.hostslot') as HTMLElement).innerHTML = hostBadge(w.host);
+  // Write only what changed: a state push repeats most values, and each DOM write repaints.
+  setClass(d.querySelector('.dot') as HTMLElement, `dot s-${w.status}`);
+  setText(d.querySelector('b') as HTMLElement, w.name);
+  setText(d.querySelector('.repo') as HTMLElement, [w.repo, w.branch].filter(Boolean).join(' · '));
+  setText(d.querySelector('.task') as HTMLElement, w.task);
+  setHTML(d.querySelector('.hostslot') as HTMLElement, hostBadge(w.host));
   const ag = agentOf(w), chip = d.querySelector('.agent-chip') as HTMLElement;
   chip.hidden = !ag;
   if (ag) {
     const model = w.options?.model;
-    chip.textContent = `${ag.icon} ${ag.label}${model ? ` · ${model}` : ''}`;
+    const label = `${ag.icon} ${ag.label}${model ? ` · ${model}` : ''}`;
     chip.style.setProperty('--ac', ag.color);
     d.style.setProperty('--ac', ag.color);
     d.classList.add('has-agent');
     chip.title = ag.caps.guard === false ? 'Guard off: this agent runs without the permission guard' : ag.label;
-    if (ag.caps.guard === false) { chip.dataset.guard = 'off'; chip.textContent += ' · guard off'; }
-    else delete chip.dataset.guard;
+    if (ag.caps.guard === false) chip.dataset.guard = 'off'; else delete chip.dataset.guard;
+    setText(chip, ag.caps.guard === false ? `${label} · guard off` : label);
   } else d.classList.remove('has-agent');
   (d.querySelector('.badge') as HTMLElement).hidden = !needs.some(n => n.id === w.id && n.kind !== 'waiting');
   const q = d.querySelector('.qchip') as HTMLElement;
-  q.hidden = !queued[w.id]; q.textContent = `${queued[w.id] ?? 0} queued`;
+  q.hidden = !queued[w.id]; setText(q, `${queued[w.id] ?? 0} queued`);
   d.classList.toggle('sel', sel.has(w.id));
   applySize(w, d);
   flow.renderNode(w, d);
@@ -577,19 +579,19 @@ function closeFocus() {
 function renderFocus() {
   if (!focus) return;
   const w = workers.get(focus.id); if (!w) return closeFocus();
-  $('#fName').textContent = w.name;
-  $('#fRepo').textContent = [w.repo, w.branch].filter(Boolean).join(' · ');
-  $('#fDot').className = `dot s-${w.status}`;
-  $('#fStop').textContent = w.status === 'stopped' ? 'Resume' : 'Stop';
+  setText($('#fName'), w.name);
+  setText($('#fRepo'), [w.repo, w.branch].filter(Boolean).join(' · '));
+  setClass($('#fDot'), `dot s-${w.status}`);
+  setText($('#fStop'), w.status === 'stopped' ? 'Resume' : 'Stop');
   $('#fSend').hidden = isShell(w) || !((!w.host || w.host === 'local') && hostMap.size > 0);
   const con = links.filter(l => l.a === w.id || l.b === w.id)
     .map(l => (workers.get(l.a === w.id ? l.b : l.a)?.name ?? '?') + (l.by === 'you' ? ' (yours)' : '')).join(', ') || 'none';
   const nd = needs.filter(n => n.id === w.id).map(n => n.text).join('; ') || '—';
   const rows: [string, unknown][] = [['Status', w.status], ['Task', w.task], ['Folder', w.cwd], ['Branch', w.branch ?? '—'],
     ['Connected to', con], ['Needs you', nd], ['Queued', queued[w.id] ?? 0], ['tmux', `tmux -L agent-console attach -t ac-${w.id}`]];
-  $('#fDl').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
-  $('#fStrip').innerHTML = [...workers.values()].map((x, i) =>
-    `<button class="thumb ${x.id === w.id ? 'on' : ''}" data-f="${x.id}"><span class="dot s-${x.status}"></span>${esc(x.name)} <kbd>${i + 1}</kbd></button>`).join('');
+  setHTML($('#fDl'), rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join(''));
+  setHTML($('#fStrip'), [...workers.values()].map((x, i) =>
+    `<button class="thumb ${x.id === w.id ? 'on' : ''}" data-f="${x.id}"><span class="dot s-${x.status}"></span>${esc(x.name)} <kbd>${i + 1}</kbd></button>`).join(''));
 }
 $('#fStrip').onclick = e => { const b = (e.target as HTMLElement).closest('[data-f]') as HTMLElement | null; if (b) openFocus(b.dataset.f!); };
 $('#fBack').onclick = closeFocus;
