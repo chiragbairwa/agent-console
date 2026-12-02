@@ -1,10 +1,11 @@
 # Agent Console native v0.3.0 (preview)
 
-The native app now has the main screens of the web UI. The Rust core (phase 2) is ported, but the app does not use it yet. This is a preview. The current app (v0.7.3) does not change.
+The Rust core (phase 2) is ported, but the app does not use it yet. The code for the main web UI screens is added and tested, but the app does not show most of them yet. This is a preview. The current app (v0.7.3) does not change.
 
 ## New in the app
 
-- **Web UI views:** toolbar, lanes, Flow, links between boxes, menus, dialogs, Add Worker, Files (with Markdown), Hosts, KPIs and restore.
+- **Links and menus:** the link lines between boxes and the box menus are in the app.
+- **Code for more screens, not in the app yet:** toolbar, lanes, Flow, KPIs, dialogs, Add Worker, Files (with Markdown), Hosts and restore. Each has its own tests. The app opens the browser for these screens, as in v0.2.0.
 - **Less CPU when idle:** an update that changes nothing does not draw the canvas again.
 
 ## New: the Rust core (phase 2, batches B1 to B4)
