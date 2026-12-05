@@ -224,3 +224,13 @@ fn http_get_reads_the_body_and_the_status() {
         "HTTP 404"
     );
 }
+
+#[test]
+fn terminal_link_ranges_use_utf8_byte_offsets() {
+    let text = "✓ docs/notes.md and docs/résumé.html";
+    let links = doc_link_ranges(text);
+    assert_eq!(links.len(), 2);
+    for (range, path) in links {
+        assert_eq!(&text[range], path);
+    }
+}

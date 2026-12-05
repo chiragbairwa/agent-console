@@ -21,6 +21,7 @@ use gpui::{
 
 use crate::add_worker::{AddWorker, AddWorkerEvent};
 use crate::camera::{Box2, Camera, Pt};
+use crate::files_view::{self, FilesEvent, FilesView, ViewerWorker};
 use crate::input::{InputEvent, TextInput};
 use crate::links::{self, Curve, WireStyle};
 use crate::menus::{self, Action};
@@ -205,6 +206,7 @@ pub struct ConsoleApp {
     /// The answer field of each question need, by need id.
     answers: HashMap<String, Entity<TextInput>>,
     add_worker: Option<Entity<AddWorker>>,
+    files: Option<Entity<FilesView>>,
     /// The open popup: a wire menu, a box menu or the reviewer picker.
     pop: Option<Pop>,
     /// The pulse dots that run now: sender, receiver, start time.
@@ -283,6 +285,7 @@ impl ConsoleApp {
             cmd,
             answers: HashMap::new(),
             add_worker: None,
+            files: None,
             pop: None,
             pulses: Vec::new(),
             talking: HashMap::new(),
@@ -344,6 +347,7 @@ impl ConsoleApp {
                             self.subscribe_focus(&id, cx);
                         } else {
                             self.focus = None;
+                            self.files = None;
                         }
                     }
                     cx.notify();
@@ -358,6 +362,7 @@ impl ConsoleApp {
                     self.sel.remove(&id);
                     if self.focus.as_ref().is_some_and(|f| f.read(cx).id == id) {
                         self.focus = None;
+                        self.files = None;
                     }
                     cx.notify();
                 }
@@ -516,6 +521,15 @@ impl ConsoleApp {
             TermView::new(id.to_string(), TermGrid::new(120, 40, 5000), 14., tx, cx)
                 .with_fit(self.focus_fit())
         });
+        self.files = None;
+        cx.subscribe_in(
+            &view,
+            window,
+            |this, _, doc: &crate::term_view::OpenDocument, window, cx| {
+                this.open_files(Some(&doc.0), window, cx);
+            },
+        )
+        .detach();
         let fh = view.read(cx).focus_handle_ref().clone();
         fh.focus(window, cx);
         self.focus = Some(view);
@@ -535,6 +549,7 @@ impl ConsoleApp {
     }
 
     pub fn close_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files = None;
         if let Some(f) = self.focus.take() {
             let id = f.read(cx).id.clone();
             // Give the PTY the box size back (web FocusTerm.close), then close the socket.
@@ -560,6 +575,68 @@ impl ConsoleApp {
             }
         }
         self.handle.focus(window, cx);
+        cx.notify();
+    }
+
+    fn open_files(&mut self, path: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus.is_none()
+            && self.sel.len() == 1
+            && let Some(id) = self.sel.iter().next().cloned()
+        {
+            self.open_focus(&id, window, cx);
+        }
+        let Some(w) = self
+            .focused_id(cx)
+            .and_then(|id| self.console.workers.get(&id))
+        else {
+            return;
+        };
+        let rel = match path {
+            None => None,
+            Some(path) => {
+                match files_view::rel_inside(&w.cwd, path) {
+                    Some(rel) => Some(rel),
+                    None => {
+                        self.console.apply(ac_client::StateEvent::Activity { item: ac_client::Activity {
+                        at: crate::flow::now_ms(),
+                        text: format!("The viewer shows files below {} only, and no hidden files: {path}", w.cwd),
+                    }});
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
+        };
+        if path.is_none() && self.files.take().is_some() {
+            if let Some(f) = &self.focus {
+                let focus = f.read(cx).focus_handle_ref().clone();
+                focus.focus(window, cx);
+            }
+            cx.notify();
+            return;
+        }
+        let worker = ViewerWorker {
+            id: w.id.clone(),
+            cwd: w.cwd.clone(),
+            name: w.name.clone(),
+        };
+        let viewer = self.files.get_or_insert_with(|| {
+            let v = cx.new(|cx| FilesView::new(self.tx.clone(), self.ep.clone(), cx));
+            cx.subscribe_in(&v, window, |this, _, _: &FilesEvent, window, cx| {
+                this.files = None;
+                if let Some(f) = &this.focus {
+                    let focus = f.read(cx).focus_handle_ref().clone();
+                    focus.focus(window, cx);
+                }
+                cx.notify();
+            })
+            .detach();
+            v
+        });
+        viewer.update(cx, |v, cx| {
+            v.set_theme(self.theme, cx);
+            v.open(worker, rel, window, cx);
+        });
         cx.notify();
     }
 
@@ -1437,6 +1514,10 @@ impl ConsoleApp {
             .child(div().text_color(t.muted).text_size(px(12.)).child(repo))
             .child(div().flex_1())
             .child(
+                self.button("files", "Files", self.files.is_some())
+                    .on_click(cx.listener(|this, _, window, cx| this.open_files(None, window, cx))),
+            )
+            .child(
                 self.button("details", "Details", self.show_details)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_details = !this.show_details;
@@ -1585,7 +1666,11 @@ impl ConsoleApp {
             .flex()
             .flex_col()
             .child(bar)
-            .child(body)
+            .child(if let Some(files) = &self.files {
+                files.clone().into_any_element()
+            } else {
+                body.into_any_element()
+            })
             .child(strip)
             .into_any_element()
     }
@@ -1929,6 +2014,12 @@ impl ConsoleApp {
         toolbar::toolbar(t, &state, cx, |this: &mut Self, a, window, cx| {
             this.on_toolbar(a, window, cx)
         })
+        .when(self.focus.is_some() || self.sel.len() == 1, |row| {
+            row.child(
+                self.button("toolbar-files", "Files", self.files.is_some())
+                    .on_click(cx.listener(|this, _, window, cx| this.open_files(None, window, cx))),
+            )
+        })
         .child(
             div()
                 .id("browser")
@@ -2076,6 +2167,9 @@ impl Render for ConsoleApp {
         if self.theme_dark != Some(dark) {
             self.theme_dark = Some(dark);
             self.theme = self.theme_mode.resolve(dark);
+            if let Some(viewer) = &self.files {
+                viewer.update(cx, |v, cx| v.set_theme(self.theme, cx));
+            }
             if let Some(form) = &self.add_worker {
                 form.update(cx, |f, cx| f.set_theme(self.theme, cx));
             }

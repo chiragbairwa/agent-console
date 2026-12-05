@@ -202,25 +202,25 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] L2. Leave with Shift+Esc or Back to Map. Plain Esc goes to the agent.
   - Status 2026-12-02: Shift+Esc untested.
 - [~] L3. Focus header: Files, Details, Interrupt, Open in VS Code, Send to Host…, Stop.
-  - Status 2026-12-02: Files and Send to Host are not in the focus header.
+  - Status 2026-12-05: Files is wired in the focus header and toolbar. Send to Host remains pending. No recorded GUI test.
 - [~] L4. Details panel: activity and data of the box (show or hide).
   - Status 2026-12-02: details panel untested.
 - [~] L5. Bracketed paste. Typing and paste send the typing signal.
   - Status 2026-12-02: typing signal untested.
 - [~] L6. Files: list of `.md` and `.html` below the worker folder, newest first, filter box. No hidden files. `.gitignore` applies in a Git repo.
-  - Status 2026-12-02: `files_view.rs` is not wired; no Files button.
+  - Status 2026-12-05: File list and filter wired. Unit tests cover list parsing and filtering. No recorded GUI test.
 - [~] L7. Markdown in GitHub style: tables, task lists, code blocks, `mermaid` diagrams.
-  - Status 2026-12-02: not wired; Mermaid opens the browser.
+  - Status 2026-12-05: Markdown viewer wired. Mermaid opens the browser. No recorded GUI test.
 - [~] L8. HTML files shown as pages. Source button shows plain text.
-  - Status 2026-12-02: HTML opens the browser; not wired.
+  - Status 2026-12-05: Source view wired. Rendered HTML opens in the browser sandbox. No recorded GUI test.
 - [~] L9. Click a `.md` or `.html` path in the focus terminal to open it in the viewer.
-  - Status 2026-12-02: click on a doc link in the terminal is not wired.
+  - Status 2026-12-05: Terminal path clicks wired. A unit test covers UTF-8 hit ranges. No recorded GUI test.
 - [~] L10. Sandbox: each file has its own origin. A script in a file cannot read the token or call the API.
-  - Status 2026-12-02: server only; the app does not reach the viewer.
+  - Status 2026-12-05: The viewer uses the sandbox URL for browser previews. No recorded GUI test.
 - [~] L11. Esc closes the viewer. The terminal keeps running.
-  - Status 2026-12-02: not wired; Esc untested.
+  - Status 2026-12-05: Esc and terminal focus restoration wired. No recorded GUI test.
 - [~] L12. Files for remote workers through SSH (`src/remotefs.ts`).
-  - Status 2026-12-02: not wired; no remote view test.
+  - Status 2026-12-05: The viewer uses the same worker docs endpoint for local and remote workers. No recorded GUI test.
 
 ## M. Side panels and dialogs (`web/index.html`, `web/app.ts`) — phase 1 (needs), phase 3 (rest)
 
