@@ -35,6 +35,9 @@ pub enum Fit {
     Tile,
 }
 
+pub struct OpenDocument(pub String);
+impl gpui::EventEmitter<OpenDocument> for TermView {}
+
 pub struct TermView {
     pub id: String,
     grid: TermGrid,
@@ -317,10 +320,24 @@ impl Render for TermView {
             let cursor = (r == crow && self.grid.cursor_visible() && !self.grid.is_scrolled())
                 .then_some(ccol);
             let (text, runs) = row_runs(self.grid.cells(r), cursor, &base);
-            div()
-                .h(lh)
-                .whitespace_nowrap()
-                .child(StyledText::new(text).with_runs(runs))
+            let links = if matches!(self.fit, Fit::Window { .. }) {
+                crate::files_view::doc_link_ranges(&text)
+            } else {
+                Vec::new()
+            };
+            let styled = StyledText::new(text).with_runs(runs);
+            let content = if links.is_empty() {
+                styled.into_any_element()
+            } else {
+                let (ranges, paths): (Vec<_>, Vec<_>) = links.into_iter().unzip();
+                let me = cx.entity();
+                gpui::InteractiveText::new(("doc-row", r as usize), styled)
+                    .on_click(ranges, move |i, _, cx| {
+                        me.update(cx, |_, cx| cx.emit(OpenDocument(paths[i].clone())));
+                    })
+                    .into_any_element()
+            };
+            div().h(lh).whitespace_nowrap().child(content)
         });
         div()
             .id("term")

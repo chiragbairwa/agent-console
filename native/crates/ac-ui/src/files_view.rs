@@ -254,6 +254,18 @@ pub fn doc_links(line: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// UTF-8 byte ranges for GPUI hit testing.
+pub fn doc_link_ranges(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let mut chars = text.char_indices().enumerate();
+    doc_links(text)
+        .into_iter()
+        .filter_map(|(column, path)| {
+            let (_, (start, _)) = chars.find(|(i, _)| *i == column)?;
+            Some((start..start + path.len(), path))
+        })
+        .collect()
+}
+
 /// What a link of a Markdown file opens.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LinkTarget {
@@ -689,13 +701,21 @@ impl FilesView {
             self.content = Content::Empty;
         }
         match rel {
-            Some(r) => self.show(Some(r), cx),
+            Some(r) => {
+                self.focus.focus(window, cx);
+                self.show(Some(r), cx);
+            }
             None => {
                 let fh = self.filter.read(cx).focus_handle(cx);
                 fh.focus(window, cx);
             }
         }
         self.reload(cx);
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
         cx.notify();
     }
 
