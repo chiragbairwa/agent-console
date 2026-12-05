@@ -115,7 +115,7 @@ fn request(
 }
 
 async fn run(ep: Endpoint, cmds: Receiver<Command>, events: Sender<ClientEvent>) {
-    tokio::spawn(state_loop(ep.clone(), events.clone()));
+    let state_task = tokio::spawn(state_loop(ep.clone(), events.clone()));
     let rest = Rest::new(ep.clone());
     let mut terms: HashMap<String, mpsc::UnboundedSender<Message>> = HashMap::new();
     while let Ok(cmd) = cmds.recv().await {
@@ -167,6 +167,7 @@ async fn run(ep: Endpoint, cmds: Receiver<Command>, events: Sender<ClientEvent>)
             }
         }
     }
+    state_task.abort();
     // The UI dropped its sender: close every terminal socket.
     for tx in terms.values() {
         let _ = tx.send(Message::Close(None));

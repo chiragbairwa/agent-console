@@ -48,7 +48,7 @@ pub struct Console {
     pub hosts: HashMap<String, HostState>,
     pub activity: VecDeque<Activity>,
     /// The step track of each worker (raw JSON in phase 1).
-    pub steps: HashMap<String, serde_json::Value>,
+    pub steps: HashMap<String, crate::steps::Track>,
     /// The server version from the last snapshot.
     pub version: Option<String>,
 }

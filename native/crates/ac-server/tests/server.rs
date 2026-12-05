@@ -2094,3 +2094,37 @@ async fn concurrent_host_saves_leave_disk_and_pool_on_the_same_profile() {
     let live: Vec<_> = api.hosts.all().iter().map(|link| link.host()).collect();
     assert_eq!(live, saved);
 }
+
+#[tokio::test]
+async fn local_service_and_http_observe_the_same_worker_state() {
+    let c = setup().await;
+    let api = api_start(&c).await;
+    let (snapshot, mut state, _) = api._s.local_events();
+    let ac_core::types::StateEvent::Snapshot { state: initial, .. } = snapshot else {
+        panic!("expected a typed snapshot");
+    };
+    assert!(initial.workers.iter().any(|w| w.id == "nova"));
+    assert_eq!(
+        api._s
+            .local_request("/api/workers/nova/move", Some(json!({"x": 71, "y": 3})))
+            .await,
+        Ok(json!({"ok": true}))
+    );
+    let event = tokio::time::timeout(Duration::from_secs(1), state.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let ac_core::types::StateEvent::Worker { worker } = event else {
+        panic!("expected a typed worker update");
+    };
+    assert_eq!(worker.x, 71.0);
+    let wire = get(&api.base, "/api/state", &[AUTH]).await;
+    assert_eq!(wire.status, 200);
+    assert!(
+        wire.json()["state"]["workers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["id"] == "nova" && w["x"] == 71.0)
+    );
+}

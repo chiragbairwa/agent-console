@@ -172,7 +172,7 @@ fn model_reviewer_and_empty() {
     let w = worker("a", "worker", "idle", "Fix bug");
     let empty = json!({"source": "prompt", "steps": [], "loose": []});
     assert_eq!(
-        worker_model(&w, Some(&empty), &[], 0., 0),
+        worker_model(&w, parse_track(&empty).as_ref(), &[], 0., 0),
         BoxModel::Empty {
             title: "Fix bug".into()
         }
@@ -194,7 +194,7 @@ fn model_steps_rows_and_live() {
         bar,
         rows,
         prompt_note,
-    } = worker_model(&w, Some(&tr), &[], 120_000., 0)
+    } = worker_model(&w, parse_track(&tr).as_ref(), &[], 120_000., 0)
     else {
         panic!()
     };
@@ -220,7 +220,7 @@ fn model_row_duration_of_done_step() {
     let tr = json!({"steps": [{"text": "one", "status": "completed", "startedAt": 1000.0, "endedAt": 31_000.0, "tools": []}]});
     let BoxModel::Steps {
         rows, prompt_note, ..
-    } = worker_model(&w, Some(&tr), &[], 0., 0)
+    } = worker_model(&w, parse_track(&tr).as_ref(), &[], 0., 0)
     else {
         panic!()
     };
@@ -235,14 +235,15 @@ fn model_live_text_and_blocked() {
         json!({"source": "todo", "steps": [{"text": "x", "status": "in_progress", "tools": []}]});
     let BoxModel::Steps {
         rows, prompt_note, ..
-    } = worker_model(&w, Some(&tr), &[], 0., 0)
+    } = worker_model(&w, parse_track(&tr).as_ref(), &[], 0., 0)
     else {
         panic!()
     };
     assert_eq!(rows[0].live, Some(Live::Text("Working…".into())));
     assert!(!prompt_note);
     let n = [need("a", "permission", "p")];
-    let BoxModel::Steps { rows, bar, .. } = worker_model(&w, Some(&tr), &n, 0., 0) else {
+    let BoxModel::Steps { rows, bar, .. } = worker_model(&w, parse_track(&tr).as_ref(), &n, 0., 0)
+    else {
         panic!()
     };
     assert_eq!(rows[0].live, Some(Live::Waiting));
@@ -335,14 +336,15 @@ fn sample() -> Console {
     }
     c.steps.insert(
         "a".into(),
-        json!({"source": "todo", "steps": [
+        parse_track(&json!({"source": "todo", "steps": [
         {"text": "s1", "status": "completed", "tools": []},
         {"text": "s2", "status": "in_progress", "startedAt": 400_000.0, "tools": []},
-        {"text": "s3", "status": "pending", "tools": []}]}),
+        {"text": "s3", "status": "pending", "tools": []}]}))
+        .unwrap(),
     );
     c.steps.insert(
         "b".into(),
-        json!({"source": "todo", "steps": [{"text": "only", "status": "completed", "tools": []}]}),
+        parse_track(&json!({"source": "todo", "steps": [{"text": "only", "status": "completed", "tools": []}]})).unwrap(),
     );
     c.needs.push(need("a", "permission", "run rm"));
     c.needs.push(need("b", "waiting", "idle"));
@@ -389,9 +391,9 @@ fn kpi_empty_console() {
 #[test]
 fn kpi_longest_keeps_first_on_tie_and_picks_larger() {
     let mut c = sample();
-    c.steps.insert("c".into(), json!({"steps": [{"text": "x", "status": "in_progress", "startedAt": 400_000.0, "tools": []}]}));
+    c.steps.insert("c".into(), parse_track(&json!({"steps": [{"text": "x", "status": "in_progress", "startedAt": 400_000.0, "tools": []}]})).unwrap());
     assert_eq!(kpi_data(&c, 1_000_000.)[3].sub, "name-a"); // a tie: the first stays
-    c.steps.insert("c".into(), json!({"steps": [{"text": "x", "status": "in_progress", "startedAt": 100_000.0, "tools": []}]}));
+    c.steps.insert("c".into(), parse_track(&json!({"steps": [{"text": "x", "status": "in_progress", "startedAt": 100_000.0, "tools": []}]})).unwrap());
     let k = kpi_data(&c, 1_000_000.);
     assert_eq!(
         (k[3].value.as_str(), k[3].sub.as_str()),

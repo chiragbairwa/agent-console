@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use ac_server::serve::{RunningConsole, prepare_process_path, start_console};
 
-use ac_client::{ClientEvent, Endpoint, StateEvent, start};
+use ac_client::{ClientEvent, Endpoint, StateEvent};
+
+mod local_client;
 use ac_ui::canvas::ConsoleApp;
 use ac_ui::shell::{self, Frame};
 use ac_ui::tray::TrayAction;
@@ -113,9 +115,13 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, worker: Option<String>) {
         Ok(console) => (console, None),
         Err(error) => (None, Some(error)),
     };
-    let owned = Arc::new(Mutex::new(console));
     let ep = Endpoint::from_env_and_config();
-    let (tx, rx) = start(ep.clone());
+    let transport = match &console {
+        Some(local) => local_client::start(local.server.clone(), runtime.handle()),
+        None => ac_client::start(ep.clone()),
+    };
+    let owned = Arc::new(Mutex::new(console));
+    let (tx, rx, switch_transport) = local_client::bridge(transport, runtime.handle());
     let retry_console = owned.clone();
     let runtime_handle = runtime.handle().clone();
 
@@ -170,7 +176,7 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, worker: Option<String>) {
 
         // Tray and second-start actions, and the frame save every 3 s.
         let a = app.clone();
-        let ep2 = ep.clone();
+        let mut ep2 = ep.clone();
         cx.spawn(async move |cx| {
             loop {
                 let timer = cx.background_executor().timer(Duration::from_secs(3));
@@ -200,25 +206,34 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, worker: Option<String>) {
                     }
                     TrayAction::Retry => {
                         let console = retry_console.clone();
-                        let err = runtime_handle
+                        let switch = switch_transport.clone();
+                        let handle = runtime_handle.clone();
+                        let result = runtime_handle
                             .spawn(async move {
-                                if console.lock().unwrap().is_some() {
-                                    return None;
+                                if console.lock().unwrap().is_none() {
+                                    let started = start_if_needed().await?;
+                                    let ep = Endpoint::from_env_and_config();
+                                    let transport = match &started {
+                                        Some(local) => {
+                                            local_client::start(local.server.clone(), &handle)
+                                        }
+                                        None => ac_client::start(ep.clone()),
+                                    };
+                                    switch.send(transport).await.map_err(|e| e.to_string())?;
+                                    *console.lock().unwrap() = started;
                                 }
-                                match start_if_needed().await {
-                                    Ok(started) => {
-                                        *console.lock().unwrap() = started;
-                                        None
-                                    }
-                                    Err(error) => Some(error),
-                                }
+                                Ok::<_, String>(Endpoint::from_env_and_config())
                             })
                             .await
-                            .unwrap_or_else(|error| Some(error.to_string()));
-                        a.update(cx, |a, cx| {
-                            a.start_error = err;
-                            cx.notify();
-                        });
+                            .map_err(|error| error.to_string())
+                            .and_then(|result| result);
+                        match result {
+                            Ok(endpoint) => {
+                                ep2 = endpoint.clone();
+                                a.update(cx, |a, cx| a.retry_result(Ok(endpoint), cx));
+                            }
+                            Err(error) => a.update(cx, |a, cx| a.retry_result(Err(error), cx)),
+                        }
                     }
                     TrayAction::Quit => {
                         cx.update(|cx| cx.quit());

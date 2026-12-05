@@ -337,6 +337,17 @@ impl ConsoleApp {
         }
     }
 
+    pub fn retry_result(&mut self, result: Result<Endpoint, String>, cx: &mut Context<Self>) {
+        match result {
+            Ok(endpoint) => {
+                self.ep = endpoint;
+                self.start_error = None;
+            }
+            Err(error) => self.start_error = Some(error),
+        }
+        cx.notify();
+    }
+
     /// One event from the client thread.
     pub fn on_event(&mut self, ev: ClientEvent, cx: &mut Context<Self>) {
         self.on_event_inner(ev, cx);

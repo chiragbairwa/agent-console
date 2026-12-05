@@ -8,7 +8,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 
-use crate::flow::{self, current, dur, parse_track, step_dur};
+use crate::flow::{self, current, dur, step_dur};
 use crate::theme::{self, Theme};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +50,7 @@ pub fn kpi_data(c: &Console, now: f64) -> Vec<Kpi> {
     // The agent name and the time of the longest running step.
     let mut longest: Option<(String, f64)> = None;
     for w in &ws {
-        let Some(t) = c.steps.get(&w.id).and_then(parse_track) else {
+        let Some(t) = c.steps.get(&w.id) else {
             continue;
         };
         total += t.steps.len();
@@ -59,7 +59,7 @@ pub fn kpi_data(c: &Console, now: f64) -> Vec<Kpi> {
             .iter()
             .filter(|s| s.status == flow::StepStatus::Completed)
             .count();
-        if let Some(a) = current(&t).and_then(|s| s.started_at) {
+        if let Some(a) = current(t).and_then(|s| s.started_at) {
             let ms = now - a;
             if longest.as_ref().is_none_or(|(_, best)| ms > *best) {
                 longest = Some((w.name.clone(), ms));
@@ -169,7 +169,7 @@ pub fn kpi_card(key: &str, c: &Console, now: f64) -> KpiCard {
     let rows = ws
         .iter()
         .map(|w| {
-            let t = c.steps.get(&w.id).and_then(parse_track);
+            let t = c.steps.get(&w.id);
             let done = t.as_ref().map_or(0, |t| {
                 t.steps
                     .iter()
@@ -177,7 +177,7 @@ pub fn kpi_card(key: &str, c: &Console, now: f64) -> KpiCard {
                     .count()
             });
             let total = t.as_ref().map_or(0, |t| t.steps.len());
-            let what = match t.as_ref().and_then(current) {
+            let what = match t.and_then(current) {
                 Some(s) => What::Step {
                     text: s.text.clone(),
                     dur: step_dur(s, now),

@@ -96,6 +96,52 @@ impl ServerHandle {
         self.app.state_subs.load(Ordering::SeqCst)
     }
 
+    /// Open the registry and host event streams without the WebSocket transport.
+    pub fn local_events(
+        &self,
+    ) -> (
+        StateEvent,
+        broadcast::Receiver<StateEvent>,
+        broadcast::Receiver<StateEvent>,
+    ) {
+        let hosts = self.app.host_events.subscribe();
+        let (snapshot, events) = self.app.reg.snapshot_and_subscribe();
+        (web_version(snapshot), events, hosts)
+    }
+
+    pub fn local_terminals(&self) -> PtyHub {
+        self.app.hub.clone()
+    }
+
+    pub fn note_local_input(&self, id: &str) {
+        self.app.reg.note_user_input(id);
+    }
+
+    /// Dispatch the same application request as the HTTP API without encoding the body or response.
+    pub async fn local_request(&self, path: &str, body: Option<Value>) -> Result<Value, String> {
+        let uri = path.parse::<axum::http::Uri>().map_err(|e| e.to_string())?;
+        if !uri.path().starts_with("/api/") {
+            return Err("not found".into());
+        }
+        let method = if body.is_some() {
+            Method::POST
+        } else {
+            Method::GET
+        };
+        let body = body.filter(Value::is_object).unwrap_or_else(|| json!({}));
+        let output = api(&self.app, &method, uri.path(), &query_pairs(&uri), &body).await;
+        if (200..300).contains(&output.status) {
+            Ok(output.value)
+        } else {
+            Err(output
+                .value
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| output.value.to_string()))
+        }
+    }
+
     /// Stop the terminals and the sockets, and stop the server.
     pub fn stop(&self) {
         self.app.hub.close_all();
@@ -187,15 +233,30 @@ fn reply(status: u16, headers: &[(&str, &str)], body: impl Into<Body>) -> Respon
     b.body(body.into()).unwrap()
 }
 
-fn json_resp(v: Value, status: u16) -> Response {
-    reply(status, &[("content-type", JSON_TYPE)], v.to_string())
+struct ApiReply {
+    status: u16,
+    value: Value,
 }
 
-fn ok_json(v: Value) -> Response {
+impl From<ApiReply> for Response {
+    fn from(reply_body: ApiReply) -> Self {
+        reply(
+            reply_body.status,
+            &[("content-type", JSON_TYPE)],
+            reply_body.value.to_string(),
+        )
+    }
+}
+
+fn json_resp(value: Value, status: u16) -> ApiReply {
+    ApiReply { status, value }
+}
+
+fn ok_json(v: Value) -> ApiReply {
     json_resp(v, 200)
 }
 
-fn err_json(status: u16, msg: impl AsRef<str>) -> Response {
+fn err_json(status: u16, msg: impl AsRef<str>) -> ApiReply {
     json_resp(json!({ "error": msg.as_ref() }), status)
 }
 
@@ -440,7 +501,7 @@ impl App {
     }
 
     /// The link of a remote host when it is up. A response for an unknown or a down host.
-    fn up_link(&self, id: &str) -> Result<HostLink, Response> {
+    fn up_link(&self, id: &str) -> Result<HostLink, ApiReply> {
         let Ok(link) = self.hosts.link(id) else {
             return Err(err_json(404, "unknown host"));
         };
@@ -455,7 +516,7 @@ impl App {
     }
 
     /// The link for `?host=<id>`. `None` for this machine.
-    fn remote_of(&self, q: &[(String, String)]) -> Result<Option<HostLink>, Response> {
+    fn remote_of(&self, q: &[(String, String)]) -> Result<Option<HostLink>, ApiReply> {
         let id = qget(q, "host");
         if is_local(id.as_deref()) {
             return Ok(None);
@@ -488,7 +549,7 @@ impl App {
         } else {
             let link = match self.up_link(w.host.as_deref().unwrap_or("")) {
                 Ok(l) => l,
-                Err(r) => return r,
+                Err(r) => return r.into(),
             };
             read_remote_doc(&link_spawner(&link), &w.cwd, &rel).await
         };
@@ -571,7 +632,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         && is_id(id)
     {
         if app.reg.get(id).is_none() {
-            return err_json(404, "unknown worker");
+            return err_json(404, "unknown worker").into();
         }
         return match ws_upgrade(&mut parts).await {
             Some(ws) => {
@@ -586,7 +647,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         let body_json = if method == Method::POST {
             match json_body(parts, body).await {
                 Ok(v) => v,
-                Err(status) => return err_json(status.as_u16(), "Request body too large"),
+                Err(status) => return err_json(status.as_u16(), "Request body too large").into(),
             }
         } else {
             json!({})
@@ -596,7 +657,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         } else {
             json!({})
         };
-        return api(&app, &method, &path, &q, &body_json).await;
+        return api(&app, &method, &path, &q, &body_json).await.into();
     }
     if method == Method::POST
         && let Some(ev) = path.strip_prefix("/hook/")
@@ -606,7 +667,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         let id = header(&parts.headers, "x-ac-id").unwrap_or("").to_string();
         let payload = match json_body(parts, body).await {
             Ok(v) => v,
-            Err(status) => return err_json(status.as_u16(), "Request body too large"),
+            Err(status) => return err_json(status.as_u16(), "Request body too large").into(),
         };
         let cfg = app.cfg.lock().unwrap().clone();
         let r = handle_hook(
@@ -622,7 +683,8 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         return ok_json(match r.get("output") {
             Some(o) if !o.is_null() => o.clone(),
             _ => json!({}),
-        });
+        })
+        .into();
     }
     if path == "/mcp" {
         let id = header(&parts.headers, "x-ac-id").unwrap_or("").to_string();
@@ -654,7 +716,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         };
         return http_reply(handle_mcp_http(&app.reg, &id, &bytes).await);
     }
-    err_json(404, "not found")
+    err_json(404, "not found").into()
 }
 
 fn is_id(s: &str) -> bool {
@@ -779,7 +841,7 @@ async fn api(
     path: &str,
     q: &[(String, String)],
     body: &Value,
-) -> Response {
+) -> ApiReply {
     let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let route = format!(
         "{} /{}",
@@ -1072,7 +1134,7 @@ async fn api(
     }
 }
 
-async fn post_hosts(app: &Arc<App>, parts: &[&str], body: &Value) -> Response {
+async fn post_hosts(app: &Arc<App>, parts: &[&str], body: &Value) -> ApiReply {
     if parts.len() == 2 {
         let Some(list) = body.get("hosts").and_then(Value::as_array) else {
             return err_json(400, "hosts must be an array");
@@ -1129,7 +1191,7 @@ async fn post_hosts(app: &Arc<App>, parts: &[&str], body: &Value) -> Response {
     }
 }
 
-fn host_state(link: &HostLink) -> Response {
+fn host_state(link: &HostLink) -> ApiReply {
     let mut o = Map::new();
     o.insert("ok".into(), json!(true));
     o.insert("state".into(), to_value(&link.state()));
@@ -1139,7 +1201,7 @@ fn host_state(link: &HostLink) -> Response {
     ok_json(Value::Object(o))
 }
 
-async fn post_send(app: &Arc<App>, body: &Value) -> Response {
+async fn post_send(app: &Arc<App>, body: &Value) -> ApiReply {
     let reg = &app.reg;
     let workers = reg.workers();
     let raw: Vec<Value> = body
@@ -1186,7 +1248,7 @@ async fn post_send(app: &Arc<App>, body: &Value) -> Response {
     ok_json(json!({ "results": results }))
 }
 
-async fn get_workers(app: &Arc<App>, parts: &[&str], q: &[(String, String)]) -> Response {
+async fn get_workers(app: &Arc<App>, parts: &[&str], q: &[(String, String)]) -> ApiReply {
     let reg = &app.reg;
     let w = reg.get(parts.get(2).copied().unwrap_or(""));
     let action = parts.get(3).copied();
@@ -1231,7 +1293,7 @@ async fn get_workers(app: &Arc<App>, parts: &[&str], q: &[(String, String)]) -> 
     ok_json(json!({ "messages": to_value(&messages) }))
 }
 
-async fn post_workers(app: &Arc<App>, parts: &[&str], body: &Value) -> Response {
+async fn post_workers(app: &Arc<App>, parts: &[&str], body: &Value) -> ApiReply {
     let reg = &app.reg;
     if parts.len() == 2 {
         return create_worker(app, body).await;
@@ -1288,7 +1350,7 @@ async fn post_workers(app: &Arc<App>, parts: &[&str], body: &Value) -> Response 
     ok_json(json!({ "ok": true }))
 }
 
-async fn send_worker(app: &Arc<App>, id: &str, body: &Value) -> Response {
+async fn send_worker(app: &Arc<App>, id: &str, body: &Value) -> ApiReply {
     let to = match body.get("to").and_then(Value::as_str) {
         Some(t) if !t.is_empty() => t.to_string(),
         _ => return err_json(400, "to must be a host id"),
@@ -1340,7 +1402,7 @@ fn open_editor(cwd: &str) {
     }
 }
 
-async fn create_worker(app: &Arc<App>, body: &Value) -> Response {
+async fn create_worker(app: &Arc<App>, body: &Value) -> ApiReply {
     const NEED: &str = "name and an existing repo path are needed";
     let reg = &app.reg;
     // A remote repo path lives on the host. Only a local path can be checked here.

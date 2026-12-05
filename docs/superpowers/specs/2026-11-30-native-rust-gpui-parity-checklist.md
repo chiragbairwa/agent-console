@@ -15,7 +15,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 **Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring and B5 contract checks): **66 done, 72 partly done, 4 not started** (142 items).
 
-- A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop starts Rust when it owns the port and can connect to an existing server over HTTP/WebSocket. Direct typed transport is part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
+- A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
 - Open review findings: `docs/superpowers/reviews/2026-12-02-codex-phase2-b1-b4.md`.
 
