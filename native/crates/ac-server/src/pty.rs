@@ -83,10 +83,19 @@ impl PtyHub {
     /// Add a viewer. The first viewer starts the attach. A later viewer gets the current screen.
     pub async fn subscribe(&self, id: &str, sink: UnboundedSender<SinkMsg>) -> SinkId {
         let sid = SinkId(self.i.next.fetch_add(1, Ordering::Relaxed));
-        let existing = self.i.entries.lock().unwrap().get(id).cloned();
-        let Some(e) = existing else {
-            self.start(id, sid, sink);
-            return sid;
+        let entry = {
+            // Keep lookup and insertion in one critical section. No await is needed
+            // to create the attach and the exit thread waits for the same lock.
+            let mut entries = self.i.entries.lock().unwrap();
+            match entries.get(id) {
+                Some(entry) => entry.clone(),
+                None => {
+                    if !sink.is_closed() {
+                        self.start(&mut entries, id, sid, sink);
+                    }
+                    return sid;
+                }
+            }
         };
         // A late viewer: tmux does not redraw for it, so send the current screen.
         let snap = match self.i.reg.tmux_of(id) {
@@ -103,26 +112,35 @@ impl PtyHub {
             Err(_) => String::new(),
         };
         // The viewer left, or the attach was replaced, while the snapshot loaded.
-        let same = self
-            .i
-            .entries
-            .lock()
-            .unwrap()
+        let entries = self.i.entries.lock().unwrap();
+        if !entries
             .get(id)
-            .is_some_and(|c| Arc::ptr_eq(c, &e));
-        if sink.is_closed() || !same {
+            .is_some_and(|current| Arc::ptr_eq(current, &entry))
+        {
+            let _ = sink.send(SinkMsg::Close);
             return sid;
         }
-        let _ = sink.send(SinkMsg::Text(format!(
-            "{CLEAR}{}",
-            snap.replace('\n', "\r\n")
-        )));
-        e.sinks.lock().unwrap().push((sid, sink));
+        let mut sinks = entry.sinks.lock().unwrap();
+        if sink
+            .send(SinkMsg::Text(format!(
+                "{CLEAR}{}",
+                snap.replace('\n', "\r\n")
+            )))
+            .is_ok()
+        {
+            sinks.push((sid, sink));
+        }
         sid
     }
 
     /// Start the attach for a worker with its first viewer.
-    fn start(&self, id: &str, sid: SinkId, sink: UnboundedSender<SinkMsg>) {
+    fn start(
+        &self,
+        entries: &mut HashMap<String, Arc<Entry>>,
+        id: &str,
+        sid: SinkId,
+        sink: UnboundedSender<SinkMsg>,
+    ) {
         let fail = |sink: &UnboundedSender<SinkMsg>| {
             let _ = sink.send(SinkMsg::Text(DETACHED.into()));
             let _ = sink.send(SinkMsg::Close);
@@ -166,11 +184,7 @@ impl PtyHub {
             master: Mutex::new(Some(pair.master)),
             killer: Mutex::new(child.clone_killer()),
         });
-        self.i
-            .entries
-            .lock()
-            .unwrap()
-            .insert(id.to_string(), entry.clone());
+        entries.insert(id.to_string(), entry.clone());
 
         // Reader thread: read the terminal and send the bytes to every sink.
         let (done_tx, done_rx) = mpsc::channel::<()>();

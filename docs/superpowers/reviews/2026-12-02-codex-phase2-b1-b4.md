@@ -8,23 +8,24 @@
 | # | Rating after check | Status |
 |---|---|---|
 | 1 | important | Fixed: `288dbbc` |
-| 2 | important (likely) | Open: concurrency, before B6 |
+| 2 | important (likely) | Fixed and regression-tested on the native parity branch |
 | 3 | important | Fixed: `abc9edc` |
 | 4 | important | Fixed: `666bf13` |
 | 5 | important | Fixed: `75bb291` |
 | 6 | important | Partly fixed: unique temp file names in `abc9edc`. The host pool part is open (before B6). |
 | 7 | minor | Open |
-| 8 | important | Open: concurrency, before B6 |
+| 8 | important | Fixed: atomic attach lookup and registration. Regression test covers a late capture on an invalidated attach. |
 | 9 | important | Fixed: `e48bf03` (Codex) |
 | 10 | important | Open: concurrency, before B6 |
-| 11 | important (likely) | Open: concurrency, before B6 |
+| 11 | important (likely) | Fixed and regression-tested: guard and question waiters register before publication. |
 | 12 | minor (intentional 405) | Open: decide with B5 |
 | 13 | minor | Open: with B5 |
 | 14 | minor | Open: with B5 |
 | 15 | important | Fixed: `cf28ea3` (Codex) |
 | 16 | minor | Open |
 | 17 | important | Fixed: `ee0f66d` (Codex) |
-| 18 to 21 | minor | Open |
+| 18 to 20 | minor | Open |
+| 21 | minor | Fixed: the test holds capture open before dropping the viewer. |
 
 ## The Codex report
 
