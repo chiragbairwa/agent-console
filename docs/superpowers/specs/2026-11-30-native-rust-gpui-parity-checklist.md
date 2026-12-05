@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks and the phase 1 handoff batch): **71 done, 69 partly done, 2 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks and the phase 1 handoff batch): **71 done, 70 partly done, 1 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -137,12 +137,12 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## H. Command bar and delivery (`web/app.ts`, `src/workers.ts`) — phase 1 (UI), phase 2 (core)
 
 - [~] H1. Plain text goes to the advisor. `@name text` goes to one worker. `@reviewer text` goes to the reviewer.
-  - Status 2026-12-02: no `@reviewer` test; the app uses the Bun server until B6.
+  - Status 2026-12-05: no `@reviewer` test. The app uses the Rust service (B6 switch done; B6 targets open).
 - [x] H2. With a selection, the text goes to each selected box.
 - [~] H3. Queue: a message waits while the user types in that box or a tool runs. The box shows the queued count.
-  - Status 2026-12-02: queued count in the UI untested; B6.
+  - Status 2026-12-05: queued count in the UI untested. The app uses the Rust service.
 - [~] H4. A linked session refuses send with "type in its own tab, or Move into Console".
-  - Status 2026-12-02: UI error for a linked card untested; B6.
+  - Status 2026-12-05: UI error for a linked card untested. The app uses the Rust service.
 
 ## I. Advisor and reviewer seats (`src/advisor.ts`, `src/digest.ts`) — phase 2 core, phase 3 UI
 
@@ -257,7 +257,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-02: review #2 (spawn ids) open; restart on a host untested.
 - [x] N7. Shell box: login shell on the host, no agent, no links, no agent access.
 - [~] N8. Send to Host: preflight checks, git bundle of the branch, patch of tracked changes (UTF-8), brief, optional Extra folder by `rsync` 3.0+ (home and hidden home folders refused). A free new host branch (`name`, `name-host`, `-2` …). Step results in the dialog.
-  - Status 2026-12-05: Native Send to Host dialog wired to preview and send routes. The app uses the Bun server until B6. No recorded GUI test.
+  - Status 2026-12-05: Native Send to Host dialog wired to preview and send routes. The app uses the Rust service. No recorded GUI test.
 - [x] N9. Every remote argument is shell-quoted (`src/shq.ts`).
 - [x] N10. Token on the host in files with mode 600.
 
@@ -277,14 +277,14 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 ## Q. Packaging and release (`.github/workflows`, `scripts/build.ts`) — phase 4
 
-- [ ] Q1. Linux AppImage and `.deb` (installs the command and the app menu entry).
-  - Status 2026-12-02: only `.tar.gz`; no AppImage or `.deb`.
+- [~] Q1. Linux AppImage and `.deb` (installs the command and the app menu entry).
+  - Status 2026-12-05: `native/scripts/package-linux.sh` builds both. `verify-linux-packages.sh` passed 13 checks locally. The release workflow does not build them yet.
 - [ ] Q2. macOS `.dmg` (arm64) and CLI archives for darwin-arm64 and darwin-x64.
   - Status 2026-12-02: no `.dmg`; no CLI archives.
 - [~] Q3. Windows `.msi` (new in the native app; workers through WSL or a remote host).
   - Status 2026-12-02: no `.msi`; WSL path not done.
 - [~] Q4. `SHA256SUMS` file.
-  - Status 2026-12-02: no recorded run or check.
+  - Status 2026-12-05: `package-linux.sh` writes it, and a local `sha256sum --check` passed. The release workflow does not use it yet.
 - [~] Q5. Release notes in `release-notes/vX.Y.Z.md`.
   - Status 2026-12-02: notes are `native-vX.Y.Z.md`; CI check only.
 - [~] Q6. Bun and Electrobun removed from the release workflow.

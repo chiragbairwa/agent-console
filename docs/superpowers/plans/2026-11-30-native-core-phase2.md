@@ -58,6 +58,18 @@
   - Pre-switch fixes landed in `f752584` and `29a05f7`; narrower follow-up parity and stress checks remain in the checklist.
   - On 2026-12-05 an isolated Xvfb run showed the desktop PID owning the fresh localhost listener and answering health. The same executable passed the headless `serve --no-open` e2e with both display variables removed (21 assertions).
   - Local typed state, terminal and request dispatch are wired. The desktop rendered the same fake advisor on Xvfb with no TCP connections to its own listener. In a separate run, it rendered the advisor from an already running Rust server and connected over loopback to that server's PID. The local dispatch regression test verifies that a direct move reaches the typed event stream and the HTTP snapshot.
+  - 2026-12-05 package checks (`9e04384`, `4cc6ea5`): `native/scripts/verify-linux-packages.sh` on the release executable (sha256 `3f23844a…6c86`) passed 13 of 13 checks. The checks are deb metadata and files, `SHA256SUMS`, packaged help with no display, the shared e2e test (1 pass, 21 assertions), the AppImage help, the AppImage launcher path and the legacy stdio MCP start (deb and AppImage).
+  - 2026-12-05 benchmark (`native/scripts/bench-linux.sh`, Xvfb 1920x1200, 6 sessions in view, 6 private tmux attachments). Evidence: `native/target/parity-evidence/2026-12-05/bench/`.
+
+    | Measure | Result | Target |
+    |---|---|---|
+    | Idle PSS, app process | 194.0 MB (199.4 MB with the 6 tmux clients) | 120 MB: **missed** |
+    | Idle CPU | 0.7 % | 15 %: met |
+    | Streaming PSS (about 20 lines a second in each session) | 213.7 MB | 120 MB: **missed** |
+    | Streaming CPU | 179.9 % to 191.7 % | 15 %: **missed** |
+    | Focus key-to-pixel latency, 20 samples | min 24.0, median 33.7, p95 43.5, max 45.0 ms (grab step 8.5 ms) | none set |
+
+  - Xvfb has no GPU, so the frames probably use a software path. The CPU and memory numbers can be higher than on a real display. A check on a real display is necessary before the targets are judged. B6 stays open for the two missed targets.
   - Still open: local packaging verification and the six-worker performance targets.
 
 Each batch ends with a whole-batch review and a native release (`native-vX.Y.0`).
