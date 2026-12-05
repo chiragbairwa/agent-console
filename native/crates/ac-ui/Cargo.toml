@@ -13,6 +13,7 @@ gpui.workspace = true
 gpui_platform.workspace = true
 ac-term = { path = "../ac-term" }
 ac-client = { path = "../ac-client" }
+ac-core = { path = "../ac-core" }
 ac-cli = { path = "../ac-cli" }
 ac-server = { path = "../ac-server" }
 tokio.workspace = true

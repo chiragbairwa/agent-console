@@ -151,9 +151,9 @@ pub struct State {
     pub cut: Vec<String>,
     #[serde(default)]
     pub activity: Vec<Activity>,
-    /// The step track of each worker. Kept as raw JSON in this phase.
+    /// The step track of each worker.
     #[serde(default)]
-    pub steps: Option<HashMap<String, serde_json::Value>>,
+    pub steps: Option<HashMap<String, crate::steps::Track>>,
 }
 
 /// The body of the `snapshot` event and of `GET /api/state`.
@@ -199,7 +199,7 @@ pub enum StateEvent {
     },
     Steps {
         id: String,
-        track: serde_json::Value,
+        track: crate::steps::Track,
     },
     Host {
         id: String,

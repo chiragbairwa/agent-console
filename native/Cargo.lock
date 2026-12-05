@@ -81,6 +81,7 @@ version = "0.3.0"
 dependencies = [
  "ac-cli",
  "ac-client",
+ "ac-core",
  "ac-server",
  "ac-term",
  "async-channel",

@@ -6,6 +6,7 @@ pub mod config;
 pub mod model;
 pub mod rest;
 pub mod runtime;
+pub mod steps;
 pub mod types;
 
 pub use config::Endpoint;

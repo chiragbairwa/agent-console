@@ -8,117 +8,13 @@ use gpui::{
     AnyView, AppContext, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
-use serde_json::Value;
 
 use crate::kpis::{self, Kpi};
 use crate::theme::Theme;
 
 // ---------- the step track (src/steps.ts) ----------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StepStatus {
-    Pending,
-    InProgress,
-    Completed,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ToolCall {
-    pub at: f64,
-    pub tool: String,
-    pub detail: String,
-    pub end: Option<f64>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Step {
-    pub key: String,
-    pub text: String,
-    pub active: Option<String>,
-    pub note: Option<String>,
-    pub status: StepStatus,
-    pub started_at: Option<f64>,
-    pub ended_at: Option<f64>,
-    pub tools: Vec<ToolCall>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
-    Todo,
-    Chat,
-    Prompt,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Track {
-    pub source: Source,
-    pub steps: Vec<Step>,
-    pub loose: Vec<ToolCall>,
-}
-
-fn num(v: &Value, k: &str) -> Option<f64> {
-    v.get(k).and_then(Value::as_f64)
-}
-
-fn text(v: &Value, k: &str) -> Option<String> {
-    v.get(k).and_then(Value::as_str).map(str::to_string)
-}
-
-fn parse_tool(v: &Value) -> ToolCall {
-    ToolCall {
-        at: num(v, "at").unwrap_or(0.),
-        tool: text(v, "tool").unwrap_or_default(),
-        detail: text(v, "detail").unwrap_or_default(),
-        end: num(v, "end"),
-    }
-}
-
-fn parse_tools(v: Option<&Value>) -> Vec<ToolCall> {
-    v.and_then(Value::as_array)
-        .map(|a| a.iter().map(parse_tool).collect())
-        .unwrap_or_default()
-}
-
-fn parse_step(v: &Value) -> Step {
-    let status = match v.get("status").and_then(Value::as_str) {
-        Some("in_progress") => StepStatus::InProgress,
-        Some("completed") => StepStatus::Completed,
-        _ => StepStatus::Pending,
-    };
-    Step {
-        key: text(v, "key").unwrap_or_default(),
-        text: text(v, "text").unwrap_or_default(),
-        // The web shows the active text only when it is not empty (`s.active ?? ...`).
-        active: text(v, "active"),
-        note: text(v, "note").filter(|n| !n.is_empty()),
-        status,
-        started_at: num(v, "startedAt"),
-        ended_at: num(v, "endedAt"),
-        tools: parse_tools(v.get("tools")),
-    }
-}
-
-/// Read a step track from JSON. Missing fields get defaults. A value that is not an object gives `None`.
-pub fn parse_track(v: &Value) -> Option<Track> {
-    if !v.is_object() {
-        return None;
-    }
-    let source = match v.get("source").and_then(Value::as_str) {
-        Some("todo") => Source::Todo,
-        Some("chat") => Source::Chat,
-        _ => Source::Prompt,
-    };
-    let steps = v
-        .get("steps")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().map(parse_step).collect())
-        .unwrap_or_default();
-    Some(Track {
-        source,
-        steps,
-        loose: parse_tools(v.get("loose")),
-    })
-}
+pub use ac_client::steps::{Source, Step, StepStatus, ToolCall, Track, parse_track};
 
 // ---------- time text ----------
 
@@ -335,10 +231,10 @@ fn title(w: &Worker, fallback: &str) -> String {
     }
 }
 
-/// The model of a worker or reviewer box. `track` is the JSON of `Console.steps` for this worker.
+/// The model of a worker or reviewer box.
 pub fn worker_model(
     w: &Worker,
-    track: Option<&Value>,
+    track: Option<&Track>,
     needs: &[Need],
     now: f64,
     off: i64,
@@ -348,7 +244,7 @@ pub fn worker_model(
             title: title(w, "Reviewer"),
         };
     }
-    let t = match track.and_then(parse_track) {
+    let t = match track {
         Some(t) if !t.steps.is_empty() => t,
         _ => {
             return BoxModel::Empty {
@@ -397,7 +293,7 @@ pub fn worker_model(
                 note: s.note.clone(),
                 dur: step_dur(s, now),
                 live,
-                card: step_card(w, &t, i, blocked, now, off),
+                card: step_card(w, t, i, blocked, now, off),
             }
         })
         .collect();

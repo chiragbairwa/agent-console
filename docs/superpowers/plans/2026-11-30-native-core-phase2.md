@@ -57,6 +57,7 @@
 - [ ] **B6 (switch):** the native app starts the Rust core in its own process (spec section 4). Measure phase 2 targets (120 MB, 15% CPU at 6 workers).
   - Pre-switch fixes landed in `f752584` and `29a05f7`; narrower follow-up parity and stress checks remain in the checklist.
   - On 2026-12-05 an isolated Xvfb run showed the desktop PID owning the fresh localhost listener and answering health. The same executable passed the headless `serve --no-open` e2e with both display variables removed (21 assertions).
-  - That startup milestone still uses HTTP and WebSockets inside the desktop. Verify the local typed transport separately, along with existing-server fallback, local packaging, and the six-worker performance targets.
+  - Local typed state, terminal and request dispatch are wired. The desktop rendered the same fake advisor on Xvfb with no TCP connections to its own listener. In a separate run, it rendered the advisor from an already running Rust server and connected over loopback to that server's PID. The local dispatch regression test verifies that a direct move reaches the typed event stream and the HTTP snapshot.
+  - Still open: local packaging verification and the six-worker performance targets.
 
 Each batch ends with a whole-batch review and a native release (`native-vX.Y.0`).

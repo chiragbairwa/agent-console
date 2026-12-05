@@ -131,7 +131,7 @@ fn same_links_needs_steps_queued_host_twice_give_none() {
     assert_eq!(c.apply(needs), Changed::None);
     let steps = StateEvent::Steps {
         id: "w1".into(),
-        track: serde_json::json!({"steps": [1, 2]}),
+        track: ac_client::steps::parse_track(&serde_json::json!({"steps": [1, 2]})).unwrap(),
     };
     assert_eq!(c.apply(steps.clone()), Changed::Steps("w1".into()));
     assert_eq!(c.apply(steps), Changed::None);
