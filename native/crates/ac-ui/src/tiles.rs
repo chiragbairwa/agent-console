@@ -37,13 +37,33 @@ impl Visibility {
         let unsub: Vec<String> = self
             .last_seen
             .iter()
-            .filter(|(id, t)| !visible.contains(*id) && now.duration_since(**t) > HIDE_AFTER)
+            .filter(|(id, t)| !visible.contains(*id) && now.duration_since(**t) >= HIDE_AFTER)
             .map(|(id, _)| id.clone())
             .collect();
         for id in &unsub {
             self.last_seen.remove(id);
         }
         (sub, unsub)
+    }
+
+    /// The next time an offscreen or retrying tile needs attention.
+    pub fn next_deadline(&self, visible: &HashSet<String>) -> Option<Instant> {
+        self.last_seen
+            .iter()
+            .filter(|(id, _)| !visible.contains(*id))
+            .map(|(_, last)| *last + HIDE_AFTER)
+            .chain(
+                self.retry_at
+                    .iter()
+                    .filter(|(id, _)| visible.contains(*id))
+                    .map(|(_, retry)| *retry),
+            )
+            .min()
+    }
+
+    pub fn drain(&mut self) -> Vec<String> {
+        self.retry_at.clear();
+        self.last_seen.drain().map(|(id, _)| id).collect()
     }
 
     /// The server closed the socket of a tile. It tries again after `RETRY_AFTER`.

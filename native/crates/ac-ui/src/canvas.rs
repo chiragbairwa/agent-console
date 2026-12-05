@@ -192,6 +192,9 @@ pub struct ConsoleApp {
     tx: Sender<Command>,
     tiles: HashMap<String, Entity<TermView>>,
     vis: Visibility,
+    tile_refresh: Option<(Instant, gpui::Task<()>)>,
+    focus_retry: Option<gpui::Task<()>>,
+    streams_visible: bool,
     drag: Option<Drag>,
     /// Local box rects while a drag runs (the server confirms later).
     local: HashMap<String, Box2>,
@@ -269,16 +272,6 @@ impl ConsoleApp {
         })
         .detach();
         cx.observe(&cmd, |_, _, cx| cx.notify()).detach();
-        // A tick each second: tiles that left the screen unsubscribe after 2 s.
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
         let store = FileStore::in_config_dir();
         let theme_mode = restore::load_theme(&store);
         let pending_restore = restore::load_canvas(&store);
@@ -289,6 +282,9 @@ impl ConsoleApp {
             tx,
             tiles: HashMap::new(),
             vis: Visibility::default(),
+            tile_refresh: None,
+            focus_retry: None,
+            streams_visible: true,
             drag: None,
             local: HashMap::new(),
             sel: HashSet::new(),
@@ -398,6 +394,7 @@ impl ConsoleApp {
                         self.lanes = None;
                         // A snapshot follows a (re)connect: every terminal socket is new.
                         self.vis.reset();
+                        self.focus_retry = None;
                         for t in self.tiles.values() {
                             t.update(cx, |t, _| t.reset());
                         }
@@ -473,10 +470,24 @@ impl ConsoleApp {
             }
             ClientEvent::TermClosed { id } => {
                 crate::debug_render("term-closed");
-                // The server ended the socket (for example the tmux session is gone).
-                // Try again after 2 s, as the web UI does.
-                self.vis.closed(&id, Instant::now());
-                cx.notify();
+                let _ = self
+                    .tx
+                    .try_send(Command::UnsubscribeTerm { id: id.clone() });
+                if self.focused_id(cx).as_ref() == Some(&id) && self.streams_visible {
+                    self.focus_retry = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(crate::tiles::RETRY_AFTER)
+                            .await;
+                        let _ = this.update(cx, |a, cx| {
+                            if a.streams_visible && a.focused_id(cx).as_ref() == Some(&id) {
+                                a.subscribe_focus(&id, cx);
+                            }
+                        });
+                    }));
+                } else {
+                    self.vis.closed(&id, Instant::now());
+                    cx.notify();
+                }
             }
             ClientEvent::Connection(s) => {
                 self.conn = s;
@@ -706,6 +717,9 @@ impl ConsoleApp {
     }
 
     fn subscribe_focus(&self, id: &str, _cx: &mut Context<Self>) {
+        if !self.streams_visible {
+            return;
+        }
         let _ = self
             .tx
             .try_send(Command::UnsubscribeTerm { id: id.to_string() });
@@ -718,6 +732,7 @@ impl ConsoleApp {
 
     pub fn close_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.files = None;
+        self.focus_retry = None;
         if let Some(f) = self.focus.take() {
             let id = f.read(cx).id.clone();
             // Give the PTY the box size back (web FocusTerm.close), then close the socket.
@@ -1233,19 +1248,58 @@ impl ConsoleApp {
 
     // ---------- tiles ----------
 
+    pub fn set_streams_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.streams_visible == visible {
+            return;
+        }
+        self.streams_visible = visible;
+        if visible {
+            if let Some(id) = self.focused_id(cx) {
+                if let Some(focus) = &self.focus {
+                    focus.update(cx, |f, _| f.reset());
+                }
+                self.subscribe_focus(&id, cx);
+            }
+        } else {
+            self.tile_refresh = None;
+            self.focus_retry = None;
+            for id in self.vis.drain().into_iter().chain(self.focused_id(cx)) {
+                let _ = self.tx.try_send(Command::UnsubscribeTerm { id });
+            }
+        }
+        cx.notify();
+    }
+
     /// Subscribe the tiles on screen and unsubscribe the ones off screen.
     fn update_tiles(&mut self, cx: &mut Context<Self>) {
+        if !self.streams_visible {
+            return;
+        }
         let view = self.cam.visible(self.viewport.0, self.viewport.1);
-        let focus_id = self.focused_id(cx);
         let visible: HashSet<String> = self
             .console
             .workers
             .values()
-            .filter(|w| !w.is_linked() && !self.shows_flow(w) && Some(&w.id) != focus_id.as_ref())
+            .filter(|w| self.focus.is_none() && !w.is_linked() && !self.shows_flow(w))
             .filter(|w| self.rect(w).intersects(&view))
             .map(|w| w.id.clone())
             .collect();
-        let (sub, unsub) = self.vis.update(&visible, Instant::now());
+        let now = Instant::now();
+        let (sub, unsub) = self.vis.update(&visible, now);
+        let next = self.vis.next_deadline(&visible);
+        if self.tile_refresh.as_ref().map(|(deadline, _)| *deadline) != next {
+            self.tile_refresh = next.map(|deadline| {
+                (
+                    deadline,
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(deadline.saturating_duration_since(now))
+                            .await;
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    }),
+                )
+            });
+        }
         for id in unsub {
             let _ = self.tx.try_send(Command::UnsubscribeTerm { id });
         }
@@ -2666,7 +2720,7 @@ impl Render for ConsoleApp {
             .font_family(".SystemUIFont")
             .child(top)
             .when(
-                self.view == ViewMode::Flow && self.focus.is_none(),
+                self.focus.is_none() && self.console.workers.values().any(|w| self.shows_flow(w)),
                 |root| root.child(kpis::kpi_strip(&self.console, flow::now_ms(), &self.theme)),
             );
         let main: gpui::AnyElement = if let Some(f) = self.focus.clone() {

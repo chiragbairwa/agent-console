@@ -78,3 +78,22 @@ fn closed_socket_waits_two_seconds_before_retry() {
     let (sub, _) = v.update(&set(&["w1"]), t0 + Duration::from_millis(2200));
     assert_eq!(sub, vec!["w1".to_string()]);
 }
+
+#[test]
+fn only_pending_visibility_changes_schedule_a_refresh() {
+    let mut visibility = Visibility::default();
+    let initial = Instant::now();
+    let visible = set(&["w1"]);
+    visibility.update(&visible, initial);
+    assert_eq!(visibility.next_deadline(&visible), None);
+    assert_eq!(
+        visibility.next_deadline(&set(&[])),
+        Some(initial + HIDE_AFTER)
+    );
+    visibility.closed("w1", initial);
+    assert_eq!(visibility.next_deadline(&set(&[])), None);
+    assert_eq!(
+        visibility.next_deadline(&visible),
+        Some(initial + ac_ui::tiles::RETRY_AFTER)
+    );
+}

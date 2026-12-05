@@ -47,6 +47,19 @@ fn open_window(cx: &mut App, app: &Entity<ConsoleApp>) -> Option<WindowHandle<Co
             },
             move |window, cx| {
                 app.focus_handle(cx).focus(window, cx);
+                app.update(cx, |app, cx| {
+                    app.set_streams_visible(window.is_visible(), cx)
+                });
+                let weak = app.downgrade();
+                window
+                    .observe_window_visibility(move |_, window, cx| {
+                        if let Some(app) = weak.upgrade() {
+                            app.update(cx, |app, cx| {
+                                app.set_streams_visible(window.is_visible(), cx)
+                            });
+                        }
+                    })
+                    .detach();
                 app
             },
         )
@@ -130,6 +143,13 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, worker: Option<String>) {
         let app = cx.new(|cx| ConsoleApp::new(tx.clone(), ep.clone(), cx));
         app.update(cx, |a, _| a.start_error = start_error.clone());
         let needs = app.read(cx).needs_count.clone();
+        let a = app.clone();
+        cx.on_window_closed(move |cx, _| {
+            if cx.windows().is_empty() {
+                a.update(cx, |app, cx| app.set_streams_visible(false, cx));
+            }
+        })
+        .detach();
         app.update(cx, |_, cx| {
             cx.on_app_quit(|app, cx| {
                 app.flush_canvas(cx);
