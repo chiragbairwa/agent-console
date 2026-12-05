@@ -46,6 +46,8 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 
 | 33 | 4 | L5 | Verify Ctrl+Shift+V and the typing signal in the focus terminal | `docs/superpowers/evidence/2026-12-06-native-input/l5/` | xclip owns CLIPBOARD on Xvfb. Compare raw PTY bytes with bracketed mode on and off and verify `lastUserInputAt` after each paste and a keystroke. | pass | [Capture and logs](../evidence/2026-12-06-native-input/l5/README.md). |
 
+| 34 | 4 | K13 | Verify X11 file drop in the canvas terminal and focus mode | `docs/superpowers/evidence/2026-12-06-native-input/k13/` | Send an XDND `text/uri-list` offer and compare the raw PTY capture with the exact shell-quoted path in both views. | pass | [Capture, XDND logs and fixture](../evidence/2026-12-06-native-input/k13/README.md). |
+
 ## Bulk gate log
 
 | Date and time | Phase | Rows | fmt | clippy | cargo test (pass/fail/ignored) | bun test / typecheck | Duration |
@@ -62,4 +64,4 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 2026-12-06 | 5 | 23–25 | pass | pass | 927 / 0 / 2 | not run (native-only changes) | Full locked workspace gate completed in an isolated process session. Two earlier attempts ended with SIGTERM before all suites ran. |
 | 2026-12-06 | 6 | 27–30 | — | — | — | — | Workflow passed actionlint. Linux release shell steps ran locally. The package verifier passed 13 checks and the final manifest verified all three files. |
 | 2026-12-06 | 6 | 31–32 | pass | pass | 927 / 0 / 2 | not run (no `src/` or `tests/` changes) | Local packaging checks passed. The macOS and Windows release jobs have yet to run. |
-| 2026-12-06 | 4 | 33 | pass | pass | 927 / 0 / 2 | — | Fresh locked release build and workspace gate passed. |
+| 2026-12-06 | 4 | 33–34 | pass | pass | 927 / 0 / 2 | — | Fresh locked release build and workspace gate passed. |

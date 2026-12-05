@@ -1,0 +1,7 @@
+source=0xa00001 target=0x200001 root_point=352,260
+sent XdndEnter (version 5, text/uri-list)
+sent XdndPosition (copy)
+served SelectionRequest: file:///tmp/ac-input-parity.Run1Rq/advisor/space%27s%20caf%C3%A9%20%23%24%20file.txt
+received XdndStatus accepted=1
+sent XdndDrop
+received XdndFinished success=1
