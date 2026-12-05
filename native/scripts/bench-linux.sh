@@ -3,6 +3,8 @@
 # Usage: native/scripts/bench-linux.sh <desktop executable> [<evidence directory>]
 # Environment: XVFB (default Xvfb), REAL=1 (use the current display instead of Xvfb; the latency
 #   probe is skipped, because XTest keys could reach another window), WORKERS (default 5; the advisor makes 6 sessions),
+#   ELECTROBUN=1 (the executable is the Electrobun launcher; it reads the port from config.json and
+#   starts the installed Bun server, which is measured with it),
 #   SETTLE (seconds before a measurement, default 15), SAMPLES (latency samples, default 20).
 #
 # The run uses a private config folder, a private tmux socket and a fake `claude` that writes
@@ -27,6 +29,7 @@ app_pid=""
 xvfb_pid=""
 cleanup() {
   [[ -n "$app_pid" ]] && kill "$app_pid" 2>/dev/null && wait "$app_pid" 2>/dev/null
+  local s; s="$(server_pid)"; [[ -n "$s" ]] && kill "$s" 2>/dev/null
   tmux -L "$socket" kill-server 2>/dev/null || true
   [[ -n "$xvfb_pid" ]] && kill "$xvfb_pid" 2>/dev/null
   rm -rf -- "$work"
@@ -58,7 +61,7 @@ while :; do
 done
 FAKE
 chmod 755 "$work/bin/claude"
-printf '{"roots":["%s"],"advisorCwd":"%s","advisorDigestMin":0}\n' "$work/repos" "$work/repos" >"$work/cfg/config.json"
+printf '{"roots":["%s"],"advisorCwd":"%s","advisorDigestMin":0,"port":%s}\n' "$work/repos" "$work/repos" "$port" >"$work/cfg/config.json"
 # The whole window is on the screen, and the saved zoom shows all six boxes. The app attaches
 # only the terminals in view (K5), so a box out of view has no tmux attachment.
 printf '{"x":0,"y":0,"width":1600,"height":1000}\n' >"$work/cfg/desktop-window.json"
@@ -107,13 +110,21 @@ stop_app() {
 
 shot() { [[ -n "$real" ]] || xwd -root -silent -display "$display" >"$evidence/$1.xwd"; }
 
-family() { echo "$1" $(pgrep -P "$1" || true); }
+# The process and all its descendants, and the process that listens on the console port (the Bun
+# server of the Electrobun app runs in its own session).
+tree() { local p; echo "$1"; for p in $(pgrep -P "$1" || true); do tree "$p"; done; }
+server_pid() { ss -ltnpH "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2; }
+family() {
+  local s
+  s="$(server_pid)"
+  { tree "$1"; [[ -n "$s" ]] && tree "$s"; } | sort -un
+}
 
 measure() {
   echo "## $1"
   echo "app process only:"
   "$here/measure.sh" "$app_pid"
-  echo "app process and its children (tmux attach clients):"
+  echo "app process, its descendants and the console server:"
   # shellcheck disable=SC2046
   "$here/measure.sh" $(family "$app_pid")
 }
