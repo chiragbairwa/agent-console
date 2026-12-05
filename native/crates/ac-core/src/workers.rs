@@ -546,6 +546,12 @@ impl Registry {
         self.i.tx.subscribe()
     }
 
+    /// Read the initial state at the subscription boundary.
+    pub fn snapshot_and_subscribe(&self) -> (StateEvent, broadcast::Receiver<StateEvent>) {
+        let state = self.g();
+        (Self::snapshot_locked(&state), self.i.tx.subscribe())
+    }
+
     // ---------- host events ----------
 
     fn on_host_event(&self, e: &PoolEvent) {
@@ -623,19 +629,21 @@ impl Registry {
             if g.state.activity.len() > 600 {
                 g.state.activity.drain(..100);
             }
+            self.emit(StateEvent::Activity { item });
         }
-        self.emit(StateEvent::Activity { item });
         self.persist();
     }
 
     fn touch_id(&self, id: &str) {
-        if let Some(w) = self.get(id) {
-            self.touch(&w);
+        {
+            let state = self.g();
+            let Some(worker) = state.state.workers.iter().find(|worker| worker.id == id) else {
+                return;
+            };
+            self.emit(StateEvent::Worker {
+                worker: worker.clone(),
+            });
         }
-    }
-
-    fn touch(&self, w: &Worker) {
-        self.emit(StateEvent::Worker { worker: w.clone() });
         self.persist();
     }
 
@@ -719,19 +727,18 @@ impl Registry {
 
     /// The snapshot event. It is always `StateEvent::Snapshot`.
     pub fn snapshot(&self) -> StateEvent {
-        let (state, queued) = {
-            let g = self.g();
-            let q: BTreeMap<String, u32> = g
+        Self::snapshot_locked(&self.g())
+    }
+
+    fn snapshot_locked(g: &Inner) -> StateEvent {
+        StateEvent::Snapshot {
+            state: g.state.clone(),
+            needs: g.needs.clone(),
+            queued: g
                 .queue
                 .iter()
-                .map(|(k, v)| (k.clone(), v.len() as u32))
-                .collect();
-            (g.state.clone(), q)
-        };
-        StateEvent::Snapshot {
-            state,
-            needs: self.needs(),
-            queued,
+                .map(|(id, messages)| (id.clone(), messages.len() as u32))
+                .collect(),
             version: Some(VERSION.to_string()),
         }
     }
@@ -751,23 +758,31 @@ impl Registry {
     /// Apply one change to the steps of a worker. Send an event and save only when it changed.
     /// Ruling: the TS compares the object identity. Here the compare is by value.
     pub fn steps(&self, id: &str, f: impl FnOnce(&StepTrack) -> StepTrack) {
-        if self.get(id).is_none() {
-            return;
+        {
+            let mut g = self.g();
+            if !g.state.workers.iter().any(|w| w.id == id) {
+                return;
+            }
+            let old = g
+                .state
+                .steps
+                .as_ref()
+                .and_then(|steps| steps.get(id))
+                .cloned()
+                .unwrap_or_else(empty_track);
+            let next = f(&old);
+            if next == old {
+                return;
+            }
+            g.state
+                .steps
+                .get_or_insert_with(Default::default)
+                .insert(id.to_string(), next.clone());
+            self.emit(StateEvent::Steps {
+                id: id.to_string(),
+                track: next,
+            });
         }
-        let old = self.steps_of(id);
-        let next = f(&old);
-        if next == old {
-            return;
-        }
-        self.g()
-            .state
-            .steps
-            .get_or_insert_with(Default::default)
-            .insert(id.to_string(), next.clone());
-        self.emit(StateEvent::Steps {
-            id: id.to_string(),
-            track: next,
-        });
         self.persist();
     }
 
@@ -992,14 +1007,13 @@ impl Registry {
 
     /// Take a worker out of the state again after a failed spawn. Its session did not start.
     fn unregister(&self, id: &str) {
-        let (links, cut) = {
+        {
             let mut g = self.g();
             g.state.workers.retain(|x| x.id != id);
             g.state.links.retain(|l| l.a != id && l.b != id);
-            (g.state.links.clone(), g.state.cut.clone())
-        };
-        self.emit(StateEvent::Removed { id: id.to_string() });
-        self.emit(StateEvent::Links { links, cut });
+            self.emit(StateEvent::Removed { id: id.to_string() });
+            self.emit_links_locked(&g);
+        }
         self.persist();
     }
 
@@ -1083,7 +1097,7 @@ impl Registry {
         self.start_shell(&w).await?;
         self.g().state.workers.push(w.clone());
         self.activity(&format!("Opened a shell on {}.", link.host().name));
-        self.touch(&w);
+        self.touch_id(&w.id);
         Ok(w)
     }
 
@@ -1252,7 +1266,7 @@ impl Registry {
             if role == Role::Worker && self.get("advisor").is_some() {
                 self.connect("advisor", &id, By::Advisor);
             }
-            self.touch(&w);
+            self.touch_id(&w.id);
         };
         let adapter = self.adapter_of(&w);
         let started = match adapter {
@@ -1290,7 +1304,7 @@ impl Registry {
         };
         self.activity(&format!("Started {} in {}{}.", w.name, w.repo, wt_txt));
         let live = self.get(&id).unwrap_or(w);
-        self.touch(&live);
+        self.touch_id(&live.id);
         Ok(live)
     }
 
@@ -1597,7 +1611,7 @@ impl Registry {
         self.clear_settle(id);
         self.g().pending_tools.remove(id);
         self.kill_session(&w).await?;
-        let (links, cut) = {
+        {
             let mut g = self.g();
             g.state.workers.retain(|x| x.id != id);
             g.state.links.retain(|l| l.a != id && l.b != id);
@@ -1608,16 +1622,15 @@ impl Registry {
             if let Some(s) = g.state.steps.as_mut() {
                 s.remove(id);
             }
-            (g.state.links.clone(), g.state.cut.clone())
-        };
+            g.queue.remove(id);
+            self.emit(StateEvent::Removed { id: id.to_string() });
+            self.emit_links_locked(&g);
+        }
         for n in self.needs() {
             if n.id == id {
                 self.resolve_need(&n.nid, NeedDecision::Deny, None);
             }
         }
-        self.g().queue.remove(id);
-        self.emit(StateEvent::Removed { id: id.to_string() });
-        self.emit(StateEvent::Links { links, cut });
         match note {
             Some(n) => self.activity(n),
             None => self.activity(&format!("Removed {}.", w.name)),
@@ -1988,11 +2001,14 @@ impl Registry {
     }
 
     fn emit_links(&self) {
-        let (links, cut) = {
-            let g = self.g();
-            (g.state.links.clone(), g.state.cut.clone())
-        };
-        self.emit(StateEvent::Links { links, cut });
+        self.emit_links_locked(&self.g());
+    }
+
+    fn emit_links_locked(&self, g: &Inner) {
+        self.emit(StateEvent::Links {
+            links: g.state.links.clone(),
+            cut: g.state.cut.clone(),
+        });
     }
 
     pub fn cut(&self, a: &str, b: &str) {
@@ -2080,6 +2096,9 @@ impl Registry {
                 return false;
             };
             g.needs.remove(pos);
+            self.emit(StateEvent::Needs {
+                needs: g.needs.clone(),
+            });
             g.waiters.remove(nid)
         };
         if let Some(tx) = waiter {
@@ -2088,24 +2107,18 @@ impl Registry {
                 text: text.map(str::to_string),
             });
         }
-        self.emit(StateEvent::Needs {
-            needs: self.needs(),
-        });
         true
     }
 
     pub fn clear_needs(&self, id: &str, kinds: &[NeedKind]) {
-        let changed = {
-            let mut g = self.g();
-            let waiting: HashSet<String> = g.waiters.keys().cloned().collect();
-            let before = g.needs.len();
-            g.needs
-                .retain(|n| !(n.id == id && kinds.contains(&n.kind) && !waiting.contains(&n.nid)));
-            g.needs.len() != before
-        };
-        if changed {
+        let mut g = self.g();
+        let waiting: HashSet<String> = g.waiters.keys().cloned().collect();
+        let before = g.needs.len();
+        g.needs
+            .retain(|n| !(n.id == id && kinds.contains(&n.kind) && !waiting.contains(&n.nid)));
+        if g.needs.len() != before {
             self.emit(StateEvent::Needs {
-                needs: self.needs(),
+                needs: g.needs.clone(),
             });
         }
     }
@@ -2134,16 +2147,11 @@ impl Registry {
             tokio::select! {
                 r = rx => r.unwrap_or(NeedResult { decision: NeedDecision::Timeout, text: None }),
                 _ = sleep => {
-                    let removed = {
-                        let mut g = me.g();
-                        g.waiters.remove(&nid);
-                        match g.needs.iter().position(|n| n.nid == nid) {
-                            Some(p) => { g.needs.remove(p); true }
-                            None => false,
-                        }
-                    };
-                    if removed {
-                        me.emit(StateEvent::Needs { needs: me.needs() });
+                    let mut g = me.g();
+                    g.waiters.remove(&nid);
+                    if let Some(p) = g.needs.iter().position(|n| n.nid == nid) {
+                        g.needs.remove(p);
+                        me.emit(StateEvent::Needs { needs: g.needs.clone() });
                     }
                     NeedResult { decision: NeedDecision::Timeout, text: None }
                 }
@@ -2237,7 +2245,7 @@ impl Registry {
             self.connect("advisor", &w.id, By::Advisor);
         }
         self.activity(&format!("Linked {} ({}).", w.name, w.repo));
-        self.touch(&w);
+        self.touch_id(&w.id);
         w
     }
 
@@ -2390,9 +2398,9 @@ impl Registry {
             let mut g = self.g();
             g.state.workers.retain(|x| x.id != id);
             g.state.links.retain(|l| l.a != id && l.b != id);
+            self.emit(StateEvent::Removed { id: id.to_string() });
+            self.emit_links_locked(&g);
         }
-        self.emit(StateEvent::Removed { id: id.to_string() });
-        self.emit_links();
         self.activity(&format!("Unlinked {}.", w.name));
         self.persist();
     }
@@ -2479,16 +2487,15 @@ impl Registry {
             format!("[from {}] {}", self.name_of(from), clean)
         };
         if self.busy(&w) {
-            let count = {
+            {
                 let mut g = self.g();
                 let q = g.queue.entry(to.to_string()).or_default();
                 q.push(msg);
-                q.len() as u32
-            };
-            self.emit(StateEvent::Queued {
-                id: to.to_string(),
-                count,
-            });
+                self.emit(StateEvent::Queued {
+                    id: to.to_string(),
+                    count: q.len() as u32,
+                });
+            }
             self.retry_when_quiet(&w);
             return Ok(Delivery::Queued);
         }
@@ -2501,22 +2508,26 @@ impl Registry {
 
     pub async fn flush_queue(&self, id: &str) -> Result<()> {
         let Some(w) = self.get(id) else { return Ok(()) };
-        let q = self.g().queue.get(id).cloned().unwrap_or_default();
-        if q.is_empty() {
-            return Ok(());
-        }
         if self.busy(&w) {
-            self.retry_when_quiet(&w);
+            if self.g().queue.contains_key(id) {
+                self.retry_when_quiet(&w);
+            }
             return Ok(());
         }
-        self.g().queue.remove(id);
+        let q = {
+            let mut g = self.g();
+            let Some(messages) = g.queue.remove(id) else {
+                return Ok(());
+            };
+            self.emit(StateEvent::Queued {
+                id: id.to_string(),
+                count: 0,
+            });
+            messages
+        };
         for msg in q {
             self.tmux_of(id)?.send_text(&session_name(id), &msg).await?;
         }
-        self.emit(StateEvent::Queued {
-            id: id.to_string(),
-            count: 0,
-        });
         Ok(())
     }
 

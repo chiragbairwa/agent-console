@@ -12,11 +12,11 @@
 | 3 | important | Fixed: `abc9edc` |
 | 4 | important | Fixed: `666bf13` |
 | 5 | important | Fixed: `75bb291` |
-| 6 | important | Partly fixed: unique temp file names in `abc9edc`. The host pool part is open (before B6). |
+| 6 | important | Config saving and live pool replacement now share an order. A concurrent HTTP save test compares the last disk and pool profiles. SSH cleanup and reconnect run in the background. |
 | 7 | minor | Open |
 | 8 | important | Fixed: atomic attach lookup and registration. Regression test covers a late capture on an invalidated attach. |
 | 9 | important | Fixed: `e48bf03` (Codex) |
-| 10 | important | Open: concurrency, before B6 |
+| 10 | important | State sockets subscribe at the registry snapshot boundary and reconnect on lag. Worker events read and publish under the registry lock. Snapshot boundary has a regression test. |
 | 11 | important (likely) | Fixed and regression-tested: guard and question waiters register before publication. |
 | 12 | minor (intentional 405) | Open: decide with B5 |
 | 13 | minor | Open: with B5 |

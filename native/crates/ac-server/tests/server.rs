@@ -2070,3 +2070,27 @@ async fn state_snapshots_report_the_embedded_page_version() {
     assert_eq!(event["t"], "snapshot");
     assert_eq!(event["version"], version, "WebSocket snapshot");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_host_saves_leave_disk_and_pool_on_the_same_profile() {
+    let c = setup().await;
+    let api = api_start(&c).await;
+    let saves = (0..20).map(|i| {
+        let api = &api;
+        async move {
+            let name = format!("Host {i}");
+            let ssh = format!("machine-{i}");
+            let response = apost(
+                api,
+                "/api/hosts",
+                json!({ "hosts": [{ "id": "mac", "name": name, "ssh": ssh, "roots": [] }] }),
+            )
+            .await;
+            assert_eq!(response.status, 200);
+        }
+    });
+    futures_util::future::join_all(saves).await;
+    let saved = c.store.load_config().hosts.unwrap();
+    let live: Vec<_> = api.hosts.all().iter().map(|link| link.host()).collect();
+    assert_eq!(live, saved);
+}
