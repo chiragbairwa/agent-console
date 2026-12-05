@@ -244,11 +244,7 @@ pub enum Action {
 pub fn is_native(a: Action) -> bool {
     !matches!(
         a,
-        Action::ViewFlow
-            | Action::Advisor
-            | Action::Hosts
-            | Action::ImportSessions
-            | Action::GroupByHost
+        Action::ViewFlow | Action::Advisor | Action::ImportSessions | Action::GroupByHost
     )
 }
 

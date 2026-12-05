@@ -22,6 +22,7 @@ use gpui::{
 use crate::add_worker::{AddWorker, AddWorkerEvent};
 use crate::camera::{Box2, Camera, Pt};
 use crate::files_view::{self, FilesEvent, FilesView, ViewerWorker};
+use crate::hosts_ui::{self, HostsDialog, HostsEvent};
 use crate::input::{InputEvent, TextInput};
 use crate::links::{self, Curve, WireStyle};
 use crate::menus::{self, Action};
@@ -207,6 +208,8 @@ pub struct ConsoleApp {
     answers: HashMap<String, Entity<TextInput>>,
     add_worker: Option<Entity<AddWorker>>,
     files: Option<Entity<FilesView>>,
+    hosts: Option<Entity<HostsDialog>>,
+    pending_shell: Option<String>,
     /// The open popup: a wire menu, a box menu or the reviewer picker.
     pop: Option<Pop>,
     /// The pulse dots that run now: sender, receiver, start time.
@@ -286,6 +289,8 @@ impl ConsoleApp {
             answers: HashMap::new(),
             add_worker: None,
             files: None,
+            hosts: None,
+            pending_shell: None,
             pop: None,
             pulses: Vec::new(),
             talking: HashMap::new(),
@@ -311,85 +316,94 @@ impl ConsoleApp {
             self.start_error = None;
         }
         match ev {
-            ClientEvent::State(e) => match self.console.apply(e) {
-                Changed::All => {
-                    if self.add_worker.is_none() {
-                        let form = cx.new(|cx| AddWorker::new(self.tx.clone(), cx));
-                        form.update(cx, |f, cx| f.set_theme(self.theme, cx));
-                        cx.observe(&form, |_, _, cx| cx.notify()).detach();
-                        cx.subscribe(&form, |this, _, ev: &AddWorkerEvent, cx| {
-                            if let AddWorkerEvent::Error(text) = ev {
-                                this.console.apply(ac_client::StateEvent::Activity {
-                                    item: ac_client::Activity {
-                                        at: crate::flow::now_ms(),
-                                        text: text.clone(),
-                                    },
-                                });
-                                cx.notify();
+            ClientEvent::State(e) => {
+                let host_event = matches!(e, ac_client::StateEvent::Host { .. });
+                match self.console.apply(e) {
+                    Changed::All => {
+                        if self.add_worker.is_none() {
+                            let form = cx.new(|cx| AddWorker::new(self.tx.clone(), cx));
+                            form.update(cx, |f, cx| f.set_theme(self.theme, cx));
+                            cx.observe(&form, |_, _, cx| cx.notify()).detach();
+                            cx.subscribe(&form, |this, _, ev: &AddWorkerEvent, cx| {
+                                if let AddWorkerEvent::Error(text) = ev {
+                                    this.console.apply(ac_client::StateEvent::Activity {
+                                        item: ac_client::Activity {
+                                            at: crate::flow::now_ms(),
+                                            text: text.clone(),
+                                        },
+                                    });
+                                    cx.notify();
+                                }
+                            })
+                            .detach();
+                            self.add_worker = Some(form);
+                        } else if let Some(form) = &self.add_worker {
+                            form.update(cx, |f, cx| f.load_hosts(cx));
+                        }
+                        if let Some(hosts) = &self.hosts {
+                            hosts.update(cx, |h, cx| h.reload(cx));
+                        }
+                        // A snapshot follows a (re)connect: every terminal socket is new.
+                        self.vis.reset();
+                        for t in self.tiles.values() {
+                            t.update(cx, |t, _| t.reset());
+                        }
+                        let ids: HashSet<String> = self.console.workers.keys().cloned().collect();
+                        self.tiles.retain(|id, _| ids.contains(id));
+                        if let Some(f) = &self.focus {
+                            let id = f.read(cx).id.clone();
+                            if ids.contains(&id) {
+                                f.update(cx, |f, _| f.reset());
+                                self.subscribe_focus(&id, cx);
+                            } else {
+                                self.focus = None;
+                                self.files = None;
                             }
-                        })
-                        .detach();
-                        self.add_worker = Some(form);
-                    } else if let Some(form) = &self.add_worker {
-                        form.update(cx, |f, cx| f.load_hosts(cx));
+                        }
+                        cx.notify();
                     }
-                    // A snapshot follows a (re)connect: every terminal socket is new.
-                    self.vis.reset();
-                    for t in self.tiles.values() {
-                        t.update(cx, |t, _| t.reset());
-                    }
-                    let ids: HashSet<String> = self.console.workers.keys().cloned().collect();
-                    self.tiles.retain(|id, _| ids.contains(id));
-                    if let Some(f) = &self.focus {
-                        let id = f.read(cx).id.clone();
-                        if ids.contains(&id) {
-                            f.update(cx, |f, _| f.reset());
-                            self.subscribe_focus(&id, cx);
-                        } else {
+                    Changed::Removed(id) => {
+                        if self.vis.remove(&id) {
+                            let _ = self
+                                .tx
+                                .try_send(Command::UnsubscribeTerm { id: id.clone() });
+                        }
+                        self.tiles.remove(&id);
+                        self.sel.remove(&id);
+                        if self.focus.as_ref().is_some_and(|f| f.read(cx).id == id) {
                             self.focus = None;
                             self.files = None;
                         }
+                        cx.notify();
                     }
-                    cx.notify();
+                    Changed::Pulse(from, to) => {
+                        let k = links::link_key(&from, &to);
+                        self.talking.insert(k.clone(), Instant::now());
+                        let wired = self
+                            .console
+                            .links
+                            .iter()
+                            .any(|l| links::link_key(&l.a, &l.b) == k);
+                        if wired {
+                            self.pulses.push((from, to, Instant::now()));
+                        }
+                        self.start_anim(cx);
+                        cx.notify();
+                    }
+                    // Idle CPU rule 3: an event that changed nothing does not render again.
+                    Changed::Other if host_event => {
+                        if let Some(hosts) = &self.hosts {
+                            hosts.update(cx, |h, cx| h.reload(cx));
+                        }
+                        if let Some(form) = &self.add_worker {
+                            form.update(cx, |f, cx| f.sync_hosts(&self.console.hosts, cx));
+                        }
+                        cx.notify();
+                    }
+                    Changed::None => {}
+                    _ => cx.notify(),
                 }
-                Changed::Removed(id) => {
-                    if self.vis.remove(&id) {
-                        let _ = self
-                            .tx
-                            .try_send(Command::UnsubscribeTerm { id: id.clone() });
-                    }
-                    self.tiles.remove(&id);
-                    self.sel.remove(&id);
-                    if self.focus.as_ref().is_some_and(|f| f.read(cx).id == id) {
-                        self.focus = None;
-                        self.files = None;
-                    }
-                    cx.notify();
-                }
-                Changed::Pulse(from, to) => {
-                    let k = links::link_key(&from, &to);
-                    self.talking.insert(k.clone(), Instant::now());
-                    let wired = self
-                        .console
-                        .links
-                        .iter()
-                        .any(|l| links::link_key(&l.a, &l.b) == k);
-                    if wired {
-                        self.pulses.push((from, to, Instant::now()));
-                    }
-                    self.start_anim(cx);
-                    cx.notify();
-                }
-                // Idle CPU rule 3: an event that changed nothing does not render again.
-                Changed::Other => {
-                    if let Some(form) = &self.add_worker {
-                        form.update(cx, |f, cx| f.sync_hosts(&self.console.hosts, cx));
-                    }
-                    cx.notify();
-                }
-                Changed::None => {}
-                _ => cx.notify(),
-            },
+            }
             ClientEvent::Term { id, bytes } => {
                 crate::debug_render("term-bytes");
                 if let Some(f) = &self.focus
@@ -576,6 +590,46 @@ impl ConsoleApp {
         }
         self.handle.focus(window, cx);
         cx.notify();
+    }
+
+    fn init_hosts(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let hosts = cx.new(|cx| HostsDialog::new(self.tx.clone(), cx));
+        hosts.update(cx, |h, cx| {
+            h.set_theme(self.theme, cx);
+            h.reload(cx);
+        });
+        cx.observe(&hosts, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &hosts,
+            window,
+            |this, _, ev: &HostsEvent, window, cx| match ev {
+                HostsEvent::OpenShell(id) => {
+                    if this.console.workers.contains_key(id) {
+                        this.open_focus(id, window, cx);
+                    } else {
+                        this.pending_shell = Some(id.clone());
+                        cx.notify();
+                    }
+                }
+                HostsEvent::Feed(text) => {
+                    this.console.apply(ac_client::StateEvent::Activity {
+                        item: ac_client::Activity {
+                            at: crate::flow::now_ms(),
+                            text: text.clone(),
+                        },
+                    });
+                    cx.notify();
+                }
+                HostsEvent::Reloaded => {
+                    if let Some(f) = &this.add_worker {
+                        f.update(cx, |f, cx| f.load_hosts(cx));
+                    }
+                }
+                HostsEvent::Closed => this.handle.focus(window, cx),
+            },
+        )
+        .detach();
+        self.hosts = Some(hosts);
     }
 
     fn open_files(&mut self, path: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
@@ -795,6 +849,14 @@ impl ConsoleApp {
 
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if k.key == "escape"
+            && let Some(hosts) = &self.hosts
+            && hosts.read(cx).is_open()
+        {
+            hosts.update(cx, |h, cx| h.close(cx));
+            cx.stop_propagation();
+            return;
+        }
         if k.key == "escape" && k.modifiers.shift && self.focus.is_some() {
             self.close_focus(window, cx);
             cx.stop_propagation();
@@ -1934,6 +1996,7 @@ impl ConsoleApp {
             .border_l_1()
             .border_color(t.line)
             .overflow_y_scroll()
+            .children(self.hosts.as_ref().map(|h| hosts_ui::host_cards(h, cx)))
             .child(needs_sec)
             .child(sel_sec)
             .child(self.section("Add Worker").children(self.add_worker.clone()))
@@ -2035,7 +2098,7 @@ impl ConsoleApp {
     }
 
     /// A click in the top bar, the zoom control or on the version label.
-    fn on_toolbar(&mut self, a: toolbar::Action, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_toolbar(&mut self, a: toolbar::Action, window: &mut Window, cx: &mut Context<Self>) {
         use toolbar::Action as A;
         self.pop = None;
         if !toolbar::is_native(a) {
@@ -2044,6 +2107,14 @@ impl ConsoleApp {
             return;
         }
         match a {
+            A::Hosts => {
+                if self.hosts.is_none() {
+                    self.init_hosts(window, cx);
+                }
+                if let Some(hosts) = &self.hosts {
+                    hosts.update(cx, |h, cx| h.open_manager(cx));
+                }
+            }
             A::FitAll => self.fit_all(cx),
             A::AutoLayout => {
                 let ws: Vec<String> = self
@@ -2160,6 +2231,15 @@ impl Focusable for ConsoleApp {
 impl Render for ConsoleApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::debug_render("canvas");
+        if self.hosts.is_none() && self.conn == ConnState::Up {
+            self.init_hosts(window, cx);
+        }
+        if let Some(id) = &self.pending_shell
+            && self.console.workers.contains_key(id)
+        {
+            let id = self.pending_shell.take().unwrap();
+            self.open_focus(&id, window, cx);
+        }
         let dark = matches!(
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
@@ -2167,6 +2247,9 @@ impl Render for ConsoleApp {
         if self.theme_dark != Some(dark) {
             self.theme_dark = Some(dark);
             self.theme = self.theme_mode.resolve(dark);
+            if let Some(hosts) = &self.hosts {
+                hosts.update(cx, |h, cx| h.set_theme(self.theme, cx));
+            }
             if let Some(viewer) = &self.files {
                 viewer.update(cx, |v, cx| v.set_theme(self.theme, cx));
             }
@@ -2259,6 +2342,12 @@ impl Render for ConsoleApp {
                 .child(aside),
         )
         .child(cmdbar)
+        .children(
+            self.hosts
+                .as_ref()
+                .filter(|h| h.read(cx).is_open())
+                .cloned(),
+        )
         .children(self.add_worker.as_ref().and_then(|f| f.read(cx).dialog()))
     }
 }

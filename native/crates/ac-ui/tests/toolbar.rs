@@ -153,6 +153,7 @@ fn native_screens_and_browser_fallback() {
         Action::Version,
         Action::ViewTerminals,
         Action::Theme,
+        Action::Hosts,
         Action::FitAll,
         Action::AutoLayout,
         Action::SelectAll,
@@ -165,7 +166,6 @@ fn native_screens_and_browser_fallback() {
     for a in [
         Action::ViewFlow,
         Action::Advisor,
-        Action::Hosts,
         Action::ImportSessions,
         Action::GroupByHost,
     ] {
