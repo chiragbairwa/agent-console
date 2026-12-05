@@ -172,7 +172,8 @@ pub struct Config {
     pub guard_patterns: Vec<String>,
     pub templates: Vec<Template>,
     pub advisor_cwd: String,
-    pub hook_timeout_sec: u64,
+    /// Seconds. Fractions are permitted, as in `0.7.0`.
+    pub hook_timeout_sec: f64,
     /// Minutes between status checks sent to the advisor; 0 turns them off.
     pub advisor_digest_min: f64,
     /// Default options for each agent id. Worker options win.

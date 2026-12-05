@@ -177,7 +177,10 @@ impl Store {
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default(),
             advisor_cwd,
-            hook_timeout_sec: get("hookTimeoutSec").and_then(Value::as_u64).unwrap_or(590),
+            hook_timeout_sec: get("hookTimeoutSec")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .unwrap_or(590.0),
             advisor_digest_min: get("advisorDigestMin")
                 .and_then(Value::as_f64)
                 .unwrap_or(5.0),

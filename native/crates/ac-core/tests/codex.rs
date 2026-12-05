@@ -398,7 +398,7 @@ fn pre_hook(i: &LaunchInput) -> String {
 #[test]
 fn hook_timeout_sec_900_gives_pre_tool_use_limits_930() {
     let mut i = input();
-    i.hook_timeout_sec = Some(900);
+    i.hook_timeout_sec = Some(900.0);
     let h = pre_hook(&i);
     assert!(h.contains("timeout=930"));
     assert!(h.contains("--max-time 930"));
@@ -415,8 +415,19 @@ fn hook_timeout_sec_default_gives_600() {
 #[test]
 fn hook_timeout_sec_590_the_config_default_gives_620() {
     let mut i = input();
-    i.hook_timeout_sec = Some(590);
+    i.hook_timeout_sec = Some(590.0);
     assert!(pre_hook(&i).contains("timeout=620"));
+}
+
+#[test]
+fn hook_timeout_sec_fraction_rounds_the_limit_up_review_16() {
+    let mut i = input();
+    i.hook_timeout_sec = Some(590.5);
+    let h = pre_hook(&i);
+    assert!(h.contains("timeout=621"));
+    assert!(h.contains("--max-time 621"));
+    i.hook_timeout_sec = Some(0.5);
+    assert!(pre_hook(&i).contains("timeout=600"));
 }
 
 #[test]
@@ -450,7 +461,7 @@ fn launch_matches_the_typescript_output() {
     i.resume = true;
     i.options = opts(&[("model", "m\"1"), ("reasoning", "high")]);
     i.rules = Some("R\n\"1\"".into());
-    i.hook_timeout_sec = Some(900);
+    i.hook_timeout_sec = Some(900.0);
     i.template = tmpl("--x", None);
     let l = Codex.launch(&i).unwrap();
     let golden: Value =

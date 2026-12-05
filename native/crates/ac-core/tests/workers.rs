@@ -1065,7 +1065,7 @@ async fn default_worker_agent_does_not_apply_to_the_advisor_seat() {
 async fn start_passes_hook_timeout_sec_to_the_adapter() {
     let c = Ctx::new();
     let mut cfg = c.cfg();
-    cfg.hook_timeout_sec = 900;
+    cfg.hook_timeout_sec = 900.0;
     let r = c.reg_cfg(cfg);
     r.spawn(with_agent(spawn_in("Cx", "/r/a"), "codex"))
         .await
