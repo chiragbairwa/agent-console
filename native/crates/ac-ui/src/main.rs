@@ -16,8 +16,8 @@ use ac_ui::canvas::ConsoleApp;
 use ac_ui::shell::{self, Frame};
 use ac_ui::tray::TrayAction;
 use gpui::{
-    App, AsyncApp, Bounds, Entity, Focusable, WindowBounds, WindowHandle, WindowOptions, point,
-    prelude::*, px, size,
+    App, AsyncApp, Bounds, Entity, Focusable, QuitMode, WindowBounds, WindowHandle, WindowOptions,
+    point, prelude::*, px, size,
 };
 
 async fn start_if_needed() -> Result<Option<RunningConsole>, String> {
@@ -144,8 +144,9 @@ fn run_desktop(runtime: &tokio::runtime::Runtime, worker: Option<String>) {
     let runtime_handle = runtime.handle().clone();
 
     gpui_platform::application().run(move |cx: &mut App| {
+        cx.set_quit_mode(QuitMode::Explicit);
         ac_ui::input::bind_keys(cx);
-        let app = cx.new(|cx| ConsoleApp::new(tx.clone(), ep.clone(), cx));
+        let app = cx.new(|cx| ConsoleApp::new(tx.clone(), ep.clone(), act_tx.clone(), cx));
         app.update(cx, |a, _| a.start_error = start_error.clone());
         let needs = app.read(cx).needs_count.clone();
         let a = app.clone();
