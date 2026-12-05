@@ -81,6 +81,13 @@ fn main() {
         let app = cx.new(|cx| ConsoleApp::new(tx.clone(), ep.clone(), cx));
         app.update(cx, |a, _| a.start_error = start_error.clone());
         let needs = app.read(cx).needs_count.clone();
+        app.update(cx, |_, cx| {
+            cx.on_app_quit(|app, cx| {
+                app.flush_canvas(cx);
+                std::future::ready(())
+            })
+            .detach();
+        });
 
         // The tray. Linux: its own GTK thread. macOS and Windows: the main thread.
         let t = act_tx.clone();

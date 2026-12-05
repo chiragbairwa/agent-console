@@ -33,7 +33,7 @@ use crate::lanes::{self, Lane, LaneView, LaneWorker};
 use crate::links::{self, Curve, WireStyle};
 use crate::menus::{self, Action};
 use crate::needs::{self, NeedAction};
-use crate::restore::{self, FileStore, Store};
+use crate::restore::{self, FileStore, SavedCanvas, Store};
 use crate::sendbox;
 use crate::term_view::{Fit, TermView, cell_width, line_height};
 use crate::theme::{self, Theme, ThemeMode};
@@ -203,6 +203,10 @@ pub struct ConsoleApp {
     show_details: bool,
     cell_w: f32,
     fitted: bool,
+    received_snapshot: bool,
+    pending_restore: Option<SavedCanvas>,
+    saved_canvas: Option<SavedCanvas>,
+    save_task: Option<gpui::Task<()>>,
     theme: Theme,
     handle: FocusHandle,
     pub last_error: Option<String>,
@@ -277,6 +281,7 @@ impl ConsoleApp {
         .detach();
         let store = FileStore::in_config_dir();
         let theme_mode = restore::load_theme(&store);
+        let pending_restore = restore::load_canvas(&store);
         Self {
             console: Console::default(),
             cam: Camera::default(),
@@ -292,6 +297,10 @@ impl ConsoleApp {
             show_details: false,
             cell_w: TILE_FONT * 0.6,
             fitted: false,
+            received_snapshot: false,
+            pending_restore,
+            saved_canvas: None,
+            save_task: None,
             theme: theme::dark(),
             handle: cx.focus_handle(),
             last_error: None,
@@ -351,6 +360,7 @@ impl ConsoleApp {
                 let host_event = matches!(e, ac_client::StateEvent::Host { .. });
                 match self.console.apply(e) {
                     Changed::All => {
+                        self.received_snapshot = true;
                         if self.add_worker.is_none() {
                             let form = cx.new(|cx| AddWorker::new(self.tx.clone(), cx));
                             form.update(cx, |f, cx| f.set_theme(self.theme, cx));
@@ -382,6 +392,8 @@ impl ConsoleApp {
                         }
                         let ids: HashSet<String> = self.console.workers.keys().cloned().collect();
                         self.tiles.retain(|id, _| ids.contains(id));
+                        self.sel.retain(|id| ids.contains(id));
+                        self.flipped.retain(|id| ids.contains(id));
                         if let Some(f) = &self.focus {
                             let id = f.read(cx).id.clone();
                             if ids.contains(&id) {
@@ -652,6 +664,9 @@ impl ConsoleApp {
         if !self.console.workers.contains_key(id) {
             return;
         }
+        if let Some(saved) = &mut self.pending_restore {
+            saved.focus = None;
+        }
         // The tile socket closes; the focus view owns the PTY size now.
         if self.vis.remove(id) {
             let _ = self
@@ -904,6 +919,75 @@ impl ConsoleApp {
             v.open(worker, rel, window, cx);
         });
         cx.notify();
+    }
+
+    fn restore_canvas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(saved) = self.pending_restore.take() else {
+            self.fit_all(cx);
+            return;
+        };
+        let restored = Camera {
+            x: saved.view.x as f32,
+            y: saved.view.y as f32,
+            zoom: (saved.view.z as f32).clamp(crate::camera::ZOOM_MIN, crate::camera::ZOOM_MAX),
+        };
+        if restored.x.is_finite() && restored.y.is_finite() {
+            self.cam = restored;
+        } else {
+            self.fit_all(cx);
+        }
+        self.sel = saved
+            .sel
+            .into_iter()
+            .filter(|id| self.console.workers.contains_key(id))
+            .collect();
+        if let Some(id) = saved.focus
+            && self
+                .console
+                .workers
+                .get(&id)
+                .is_some_and(|w| !w.is_linked())
+        {
+            self.open_focus(&id, window, cx);
+        }
+    }
+
+    fn canvas_state(&self, cx: &App) -> SavedCanvas {
+        let mut sel = self.sel.iter().cloned().collect::<Vec<_>>();
+        sel.sort_unstable();
+        SavedCanvas {
+            view: restore::View {
+                x: f64::from(self.cam.x),
+                y: f64::from(self.cam.y),
+                z: f64::from(self.cam.zoom),
+            },
+            sel,
+            focus: self.focused_id(cx),
+        }
+    }
+
+    pub fn flush_canvas(&mut self, cx: &App) {
+        if self.fitted {
+            let state = self.canvas_state(cx);
+            restore::save_canvas(&mut self.store, &state);
+        }
+    }
+
+    fn schedule_canvas_save(&mut self, cx: &mut Context<Self>) {
+        if !self.fitted {
+            return;
+        }
+        let next = self.canvas_state(cx);
+        if self.saved_canvas.as_ref() == Some(&next) {
+            return;
+        }
+        self.saved_canvas = Some(next);
+        self.save_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            let _ = this.update(cx, |a, cx| a.flush_canvas(cx));
+        }));
     }
 
     pub fn focused_id(&self, cx: &App) -> Option<String> {
@@ -2544,11 +2628,11 @@ impl Render for ConsoleApp {
             )
         };
         self.cell_w = cell_width(TILE_FONT, window);
-        if !self.fitted && !self.console.workers.is_empty() {
+        if !self.fitted && self.received_snapshot {
             self.fitted = true;
-            let b: Vec<Box2> = self.boxes().into_iter().map(|(_, b)| b).collect();
-            self.cam = Camera::fit(&b, self.viewport.0, self.viewport.1);
+            self.restore_canvas(window, cx);
         }
+        self.schedule_canvas_save(cx);
         self.update_tiles(cx);
         if let Some(f) = &self.focus {
             let fit = self.focus_fit();
