@@ -55,7 +55,7 @@ files() {
   local list
   list="$(dpkg-deb -c "$deb")"
   for f in ./usr/bin/agent-console ./usr/share/applications/agent-console.desktop \
-    ./usr/share/icons/hicolor/32x32/apps/agent-console.png; do
+    ./usr/share/icons/hicolor/{32x32,256x256,512x512}/apps/agent-console.png; do
     grep -q " $f\$" <<<"$list" || { echo "missing $f"; return 1; }
   done
   grep -q '^-rwxr-xr-x root/root .* ./usr/bin/agent-console$' <<<"$list" || { echo 'bad mode or owner'; return 1; }

@@ -27,8 +27,10 @@ trap 'rm -rf -- "$stage"' EXIT
 appdir="$stage/AgentConsole.AppDir"
 mkdir -p "$output" "$appdir/DEBIAN"
 install -Dm755 "$binary" "$appdir/usr/bin/agent-console"
-install -Dm644 "$native/crates/ac-ui/assets/icon-32.png" \
-  "$appdir/usr/share/icons/hicolor/32x32/apps/agent-console.png"
+for size in 32 256 512; do
+  install -Dm644 "$native/crates/ac-ui/assets/icon-$size.png" \
+    "$appdir/usr/share/icons/hicolor/${size}x${size}/apps/agent-console.png"
+done
 desktop="$appdir/usr/share/applications/agent-console.desktop"
 mkdir -p "$(dirname "$desktop")"
 cat >"$desktop" <<'DESKTOP'
@@ -61,7 +63,7 @@ if [[ -n "${APPIMAGETOOL:-}" ]]; then
   rm -r -- "$appdir/DEBIAN"
   ln -s usr/bin/agent-console "$appdir/AppRun"
   ln -s usr/share/applications/agent-console.desktop "$appdir/agent-console.desktop"
-  ln -s usr/share/icons/hicolor/32x32/apps/agent-console.png "$appdir/agent-console.png"
+  ln -s usr/share/icons/hicolor/256x256/apps/agent-console.png "$appdir/agent-console.png"
   ARCH="$image_arch" APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream \
     --mksquashfs-opt=-processors --mksquashfs-opt=2 "$appdir" "$stage/$image"
   artifacts+=("$image")

@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **125 done, 17 partly done, 1 not started** (143 items).
+**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **126 done, 16 partly done, 1 not started** (143 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -272,8 +272,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] P4. Window size and position saved in `desktop-window.json`.
 - [x] P5. Error page with Retry when the server does not start.
   - Status 2026-12-06: an occupied port shows the error page. Clicking Retry after freeing the port starts the server in the same process on Xvfb.
-- [~] P6. App icon at 32, 256 and 512 px. macOS iconset.
-  - Status 2026-12-02: no 256 or 512 px icon; no macOS iconset.
+- [x] P6. App icon at 32, 256 and 512 px. macOS iconset.
+  - Status 2026-12-06: verified the three native PNGs and all ten macOS iconset sizes. The built Debian package contains all three sizes. macOS bundle conversion is tracked in Q2.
 - [~] P7. Linux window frame (`native/crates/ac-ui/src/frame.rs`). Verify on GNOME Wayland:
   1. Drag the empty part of the top bar to move the window.
   2. Double-click the top bar to maximize and restore the window.
