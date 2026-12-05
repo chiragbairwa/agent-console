@@ -8,8 +8,13 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 
 | # | Phase | Item | Change | Files | Test that proves it | Status | Notes |
 |---|---|---|---|---|---|---|---|
+| 1 | 1 | D7 | Tests for Resume Last Session and Start Fresh on a stopped worker | `ac-core/tests/workers.rs` | `restart_resume_last_session_of_a_stopped_worker_resumes_its_session_id`, `restart_start_fresh_of_a_stopped_worker_starts_with_no_resume` | pass | `6fe4db6` |
+| 2 | 1 | E5 (#16) | `hookTimeoutSec` is `f64`; the guard wait uses milliseconds with fractions; the Codex limit rounds up | `ac-core/src/{types,store}.rs`, `ac-core/src/agents/{types,codex}.rs`, `ac-server/src/hookserver.rs`, tests in `ac-core/tests/{store,codex,workers}.rs`, `ac-server/tests/hookserver.rs` | `load_config_keeps_a_fractional_hook_timeout_sec_review_16`, `hook_timeout_sec_fraction_rounds_the_limit_up_review_16`, `handle_hook_a_fractional_hook_timeout_sec_waits_that_long_review_16`, `hook_timeout_ms_converts_seconds_with_fractions` | pass | `c941ca9` |
+| 3 | 1 | E6 | Route test for each need kind: guard (Allow), question (Answer), permission and waiting (cleared by the session) | `ac-server/tests/server.rs` | `needs_of_each_kind_come_from_hooks_and_tools_and_resolve_by_route` | pass | `c941ca9`. GUI check of the four need cards stays for phase 4 (M1/E6 screen). |
+| 4 | 1 | G3 (#10) | `pulse` publishes under the registry lock; order and lag tests | `ac-core/src/workers.rs`, `ac-core/tests/{workers,tools}.rs`, `ac-server/tests/server.rs` | `a_pulse_keeps_its_order_after_the_snapshot_boundary_and_lag_is_reported`, `send_to_worker_publishes_the_pulse_before_the_activity`, `server_api_ws_state_closes_on_lag_and_a_new_socket_gets_a_snapshot` | pass | `e068589` |
 
 ## Bulk gate log
 
 | Date and time | Phase | Rows | fmt | clippy | cargo test (pass/fail/ignored) | bun test / typecheck | Duration |
 |---|---|---|---|---|---|---|---|
+| 2026-12-05 20:41 | 1 | 1–4 | pass | pass (7 s, `-j 4`) | 879 / 0 / 2 | not run (no `src/` or `tests/` change) | 6 min 41 s (test build 6 min 17 s) |
