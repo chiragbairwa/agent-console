@@ -33,11 +33,13 @@ The app draws its own frame on Linux (`ad451fc`, `native/crates/ac-ui/src/frame.
 4. Each edge and each corner resizes the window. The cursor changes on the edges.
 5. The shadow and the rounded corners show. They go away when the window is maximized or tiled.
 
-Fix what the user reports. Add a parity item for the frame in part P of the checklist (the checklist has no item for it yet).
+Fix what the user reports. Parity item P7 now lists these checks and stays open until the GNOME results are recorded.
 
 ### 2. Checks that need a real SSH host
 
 These items work in tests or on Xvfb, but they need a host that is up. Ask the user for a host that you may use.
+
+Status 2026-12-06: the user deferred the real-host checks.
 
 | Item | What to check |
 |---|---|
@@ -90,6 +92,26 @@ The work since `native-v0.3.0` has new behaviour (feat). The native rules in `AG
   - Xvfb: `cd /tmp/opencode && mkdir -p xvfb && cd xvfb && apt-get download xvfb && dpkg-deb -x xvfb_*.deb root`, then use `XVFB=/tmp/opencode/xvfb/root/usr/bin/Xvfb`.
   - appimagetool: download `appimagetool-x86_64.AppImage` from the `continuous` release of `AppImage/appimagetool` and check its SHA-256 against the release asset digest.
 - `perf` does not work here (`perf_event_paranoid` is 4). Use the render counter and the benchmark.
+
+Run the lab from the repository root. Use a subshell for `lab.env` so the temporary home, tmux socket, and display settings stay within it. For click coordinates, capture the lab window first.
+
+```bash
+export XVFB=/tmp/opencode/xvfb/root/usr/bin/Xvfb
+export LAB=/tmp/opencode/gui-lab
+native/scripts/gui-lab.sh start native/target/release/agent-console-desktop
+(
+  source "$LAB/lab.env"
+  api /api/state
+  python3 native/scripts/xdo.py --display "$DISPLAY" shot "$LAB/canvas.png"
+  # Replace 400 300 with the target coordinates on canvas.png.
+  python3 native/scripts/xdo.py --display "$DISPLAY" click 400 300
+)
+native/scripts/gui-lab.sh stop
+native/scripts/bench-linux.sh native/target/release/agent-console-desktop \
+  native/target/parity-evidence/local/bench
+```
+
+The isolated benchmark reports idle and streaming PSS and CPU and runs the key-to-pixel probe. `WORKERS`, `SETTLE`, and `SAMPLES` set the worker count, settle time, and latency sample count. `REAL=1` skips the latency probe and opens a window on the current desktop. Use it only with approval for the desktop run.
 
 ## Rules for the next session
 
