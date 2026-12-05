@@ -37,6 +37,11 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 
 | 26 | 5 | P6 | Add 256 px and 512 px icons, add the macOS iconset, and install all three sizes in Linux packages | `ac-ui/assets/`, `native/scripts/{package-linux.sh,verify-icons.py,verify-linux-packages.sh}` | `verify-icons.py`, PNG decoding, and `dpkg-deb -c` | pass | Three native sizes, ten iconset entries, and three files in the built Debian package. macOS bundle conversion is part of Q2. |
 
+| 27 | 6 | Q1 | Build, verify, and stage the Debian package and AppImage in the native release workflow | `.github/workflows/native-release.yml`, `native/scripts/verify-linux-packages.sh` | Run the workflow's Linux package step locally with the pinned AppImage tool | pass | Both packages staged and 13 of 13 checks passed. GitHub-hosted release execution is pending. |
+| 28 | 6 | Q4 | Verify package checksums and create a single manifest for the staged release assets | `.github/workflows/native-release.yml` | Run the workflow's checksum step against the Linux deb, AppImage, and combined tarball | pass | `sha256sum --check --strict` validated all three staged files. |
+| 29 | 6 | Q6 | Verify the native package server with Python's standard library | `native/scripts/{verify-linux-packages.sh,verify-packaged-server.py}` | The packaged executable starts its fake advisor, serves the embedded web page, restarts with the same token, and finds the same tmux session | pass | The native workflow uses Cargo and the checked-in web bundle. The legacy release workflow has its own Bun and Electrobun build. |
+| 30 | 6 | A13 | Check the CLI entry point of the combined executable before packaging it | `.github/workflows/native-release.yml` | Run the workflow's headless `--help` check on Linux | pass | macOS and Windows runner results and manual desktop checks are pending. |
+
 ## Bulk gate log
 
 | Date and time | Phase | Rows | fmt | clippy | cargo test (pass/fail/ignored) | bun test / typecheck | Duration |
@@ -51,3 +56,4 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 2026-12-05 | 4 | 20 | pass | pass | 922 / 0 / 2 | not run (no `src/` or `tests/` change) | first run cut off by a restart; second run 18 s (build cached) |
 | 2026-12-05 23:30 | 4 | 21 | pass | pass | 927 / 0 / 2 | not run (no `src/` or `tests/` change) | 1 min 58 s |
 | 2026-12-06 | 5 | 23–25 | pass | pass | 927 / 0 / 2 | not run (native-only changes) | Full locked workspace gate completed in an isolated process session. Two earlier attempts ended with SIGTERM before all suites ran. |
+| 2026-12-06 | 6 | 27–30 | — | — | — | — | Workflow passed actionlint. Linux release shell steps ran locally. The package verifier passed 13 checks and the final manifest verified all three files. |

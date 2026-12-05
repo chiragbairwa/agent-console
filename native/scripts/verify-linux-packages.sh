@@ -3,7 +3,7 @@
 # Usage: native/scripts/verify-linux-packages.sh <release executable> <version> [<output directory>]
 # Set APPIMAGETOOL to the path of appimagetool to make and check the AppImage too.
 # The checks: package metadata and files, SHA256SUMS, packaged help with no display,
-# the shared e2e test on the packaged executable, the AppImage launcher path and the
+# the packaged server restart and embedded browser page, the AppImage launcher path and the
 # legacy stdio MCP start. Each check prints "ok" or "FAIL". The exit code is the number of failures.
 set -uo pipefail
 umask 022
@@ -15,7 +15,6 @@ fi
 binary="$(realpath "$1")"
 version="$2"
 native="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-repo="$(cd "$native/.." && pwd)"
 work="$(mktemp -d /tmp/ac-verify-packages.XXXXXX)"
 output="$(realpath -m "${3:-$work/out}")"
 trap 'rm -rf -- "$work"' EXIT
@@ -76,10 +75,8 @@ help_ok() {
 }
 check "packaged help with no display" help_ok "$packaged"
 
-e2e() {
-  (cd "$repo" && nodisplay AC_TEST_SERVER_BIN="$packaged" bun test tests/e2e.test.ts)
-}
-check "shared e2e on the packaged executable with no display" e2e
+check "packaged server starts, serves the browser page, and survives a restart" \
+  nodisplay python3 "$native/scripts/verify-packaged-server.py" "$packaged"
 
 # The legacy stdio MCP helper: initialize, then list the tools of a worker.
 mcp() {

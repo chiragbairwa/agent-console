@@ -42,7 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x64, os: ubuntu-latest, exe: agent-console-desktop }
+          - { name: linux-x64, os: ubuntu-24.04, exe: agent-console-desktop }
           - { name: macos-arm64, os: macos-latest, exe: agent-console-desktop }
           - { name: windows-x64, os: windows-latest, exe: agent-console-desktop.exe }
     runs-on: ${{ matrix.os }}
@@ -59,12 +59,38 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libxkbcommon-x11-dev libx11-xcb-dev libvulkan-dev \
-            libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev libasound2-dev
+            libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev libasound2-dev \
+            libgtk-3-dev libayatana-appindicator3-1 tmux
       # Install the toolchain that native/rust-toolchain.toml pins.
       - run: rustup toolchain install
       - run: cargo test --workspace --locked
       - run: cargo build -p ac-ui --release --locked
-      - name: Package
+      - name: Check the combined binary's CLI entry point
+        env:
+          EXE: ${{ matrix.exe }}
+        run: |
+          set -euo pipefail
+          help="$(env -u DISPLAY -u WAYLAND_DISPLAY "target/release/$EXE" --help)"
+          grep -q '^Usage:' <<< "$help"
+      - name: Build and verify the Linux deb and AppImage
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/appimagetool"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+            --output "$tool"
+          printf 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  %s\n' "$tool" | sha256sum --check --strict
+          chmod +x "$tool"
+          python3 scripts/verify-icons.py
+          packages="$RUNNER_TEMP/linux-packages"
+          version="${TAG#native-v}"
+          APPIMAGETOOL="$tool" scripts/verify-linux-packages.sh \
+            target/release/agent-console-desktop "$version" "$packages"
+          mkdir -p out
+          cp "$packages/agent-console_${version}_amd64.deb" \
+            "$packages/AgentConsole-${version}-x86_64.AppImage" out/
+      - name: Package the combined executable
         run: |
           set -euo pipefail
           mkdir -p out
@@ -96,7 +122,12 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Make SHA256SUMS
-        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          LC_ALL=C sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          sha256sum --check --strict SHA256SUMS
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}

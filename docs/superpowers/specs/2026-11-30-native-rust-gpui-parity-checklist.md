@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **126 done, 16 partly done, 1 not started** (143 items).
+**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **128 done, 14 partly done, 1 not started** (143 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -41,7 +41,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: process test of `help`, `-h`, `--help` and a bad command (`3ffe417`).
 - [x] A12. The process reads the `PATH` of the login shell (nvm, fnm, volta, asdf installs of `claude`).
 - [~] A13. One executable file for each OS.
-  - Status 2026-12-02: needs a manual check on macOS and Windows.
+  - Status 2026-12-06: the native release workflow checks the CLI entry point of the combined executable. The Linux check passed. macOS and Windows builds and manual desktop checks are pending.
 
 ## B. Config, state and files (`src/paths.ts`, `src/store.ts`, `src/dirs.ts`) — phase 2
 
@@ -285,17 +285,17 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## Q. Packaging and release (`.github/workflows`, `scripts/build.ts`) — phase 4
 
 - [~] Q1. Linux AppImage and `.deb` (installs the command and the app menu entry).
-  - Status 2026-12-05: `native/scripts/package-linux.sh` builds both. `verify-linux-packages.sh` passed 13 checks locally. The release workflow does not build them yet.
+  - Status 2026-12-06: the native release workflow builds, verifies, and stages both packages. The Linux workflow commands passed 13 checks locally. GitHub-hosted release execution is pending.
 - [ ] Q2. macOS `.dmg` (arm64) and CLI archives for darwin-arm64 and darwin-x64.
-  - Status 2026-12-02: no `.dmg`; no CLI archives.
+  - Status 2026-12-06: the existing workflow packages the combined arm64 executable as a tarball. The DMG needs a macOS build with Apple packaging tools. Separate arm64 and x64 CLI archives need macOS verification on both architectures.
 - [~] Q3. Windows `.msi` (new in the native app; workers through WSL or a remote host).
-  - Status 2026-12-02: no `.msi`; WSL path not done.
-- [~] Q4. `SHA256SUMS` file.
-  - Status 2026-12-05: `package-linux.sh` writes it, and a local `sha256sum --check` passed. The release workflow does not use it yet.
+  - Status 2026-12-06: the workflow packages a portable Windows executable. An MSI build and install check need a Windows runner. Local workers invoke tmux directly and have no WSL adapter. Remote workers need a validated Windows SSH client path for the existing control socket and reverse tunnel.
+- [x] Q4. `SHA256SUMS` file.
+  - Status 2026-12-06: the release workflow makes and verifies a single checksum file for the staged assets. The exact step passed locally on the Debian package, AppImage, and combined Linux tarball.
 - [~] Q5. Release notes in `release-notes/vX.Y.Z.md`.
-  - Status 2026-12-02: notes are `native-vX.Y.Z.md`; CI check only.
-- [~] Q6. Bun and Electrobun removed from the release workflow.
-  - Status 2026-12-02: `release.yml` still uses Bun; `build-web.sh` needs Bun.
+  - Status 2026-12-06: the native workflow validates the tagged version and reads `native/release-notes/native-vX.Y.Z.md` per the native release rules. The top-level `release-notes/v0.3.0.md` already belongs to the legacy release.
+- [x] Q6. The native release workflow runs without Bun or Electrobun.
+  - Status 2026-12-06: the native workflow uses the committed browser assets, Cargo, and Python for the Linux package smoke test. Bun is used for browser asset regeneration in development. The separate legacy workflow still builds and releases the Bun and Electrobun app.
 
 ---
 
