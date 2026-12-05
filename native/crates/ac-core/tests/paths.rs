@@ -91,23 +91,33 @@ fn desktop_dir_no_desktop_at_all_the_home_folder() {
 
 #[test]
 fn config_dir_uses_ac_config_dir_or_the_default() {
+    let default = std::path::Path::new("/home/u")
+        .join(".config")
+        .join("agent-console");
     assert_eq!(config_dir_in(Some("/x/cfg"), "/home/u"), "/x/cfg");
     assert_eq!(
         config_dir_in(Some(""), "/home/u"),
-        "/home/u/.config/agent-console"
+        default.to_str().unwrap()
     );
-    assert_eq!(
-        config_dir_in(None, "/home/u"),
-        "/home/u/.config/agent-console"
-    );
+    assert_eq!(config_dir_in(None, "/home/u"), default.to_str().unwrap());
 }
 
 #[test]
 fn path_helpers_join_below_the_config_folder() {
-    assert_eq!(session_dir_in("/c", "w1"), "/c/sessions/w1");
-    assert_eq!(config_path_in("/c"), "/c/config.json");
-    assert_eq!(state_path_in("/c"), "/c/state.json");
-    assert_eq!(token_path_in("/c"), "/c/token");
+    let root = std::path::Path::new("/c");
+    assert_eq!(
+        session_dir_in("/c", "w1"),
+        root.join("sessions").join("w1").to_str().unwrap()
+    );
+    assert_eq!(
+        config_path_in("/c"),
+        root.join("config.json").to_str().unwrap()
+    );
+    assert_eq!(
+        state_path_in("/c"),
+        root.join("state.json").to_str().unwrap()
+    );
+    assert_eq!(token_path_in("/c"), root.join("token").to_str().unwrap());
 }
 
 // ---- withUserBins (tests/userpath.test.ts) ----
@@ -127,15 +137,22 @@ fn parts(s: &str) -> Vec<&str> {
     s.split(':').collect()
 }
 
+fn user_bin(dir: &str) -> String {
+    format!("/home/u{}{dir}", std::path::MAIN_SEPARATOR)
+}
+
 #[test]
 fn with_user_bins_adds_the_user_bin_folders_a_login_shell_has_when_the_path_has_none() {
-    let out = with_user_bins("/usr/bin:/bin", &opts(Box::new(|_| true), None));
+    let out = with_user_bins(
+        "/usr/bin:/bin",
+        &opts(Box::new(|_| true), Some(Platform::Linux)),
+    );
     assert_eq!(
         parts(&out),
         [
-            "/home/u/.local/bin",
-            "/home/u/.bun/bin",
-            "/home/u/.claude/local",
+            user_bin(".local/bin").as_str(),
+            user_bin(".bun/bin").as_str(),
+            user_bin(".claude/local").as_str(),
             "/usr/bin",
             "/bin"
         ]
@@ -144,8 +161,17 @@ fn with_user_bins_adds_the_user_bin_folders_a_login_shell_has_when_the_path_has_
 
 #[test]
 fn with_user_bins_keeps_the_path_as_it_is_when_the_folders_are_already_in_it() {
-    let p = "/home/u/.local/bin:/home/u/.bun/bin:/home/u/.claude/local:/usr/bin";
-    assert_eq!(with_user_bins(p, &opts(Box::new(|_| true), None)), p);
+    let p = [
+        user_bin(".local/bin"),
+        user_bin(".bun/bin"),
+        user_bin(".claude/local"),
+        "/usr/bin".into(),
+    ]
+    .join(":");
+    assert_eq!(
+        with_user_bins(&p, &opts(Box::new(|_| true), Some(Platform::Linux))),
+        p
+    );
 }
 
 #[test]
@@ -154,7 +180,7 @@ fn with_user_bins_skips_folders_that_do_not_exist() {
         "/usr/bin",
         &opts(Box::new(|d| d.ends_with(".local/bin")), None),
     );
-    assert_eq!(out, "/home/u/.local/bin:/usr/bin");
+    assert_eq!(out, format!("{}:/usr/bin", user_bin(".local/bin")));
 }
 
 #[test]
@@ -166,9 +192,9 @@ fn with_user_bins_macos_adds_the_homebrew_and_usr_local_bin_folders_at_the_end()
     assert_eq!(
         parts(&out),
         [
-            "/home/u/.local/bin",
-            "/home/u/.bun/bin",
-            "/home/u/.claude/local",
+            user_bin(".local/bin").as_str(),
+            user_bin(".bun/bin").as_str(),
+            user_bin(".claude/local").as_str(),
             "/usr/bin",
             "/bin",
             "/opt/homebrew/bin",
@@ -309,13 +335,16 @@ fn merge_path_keeps_the_order_of_the_first_path_then_adds_the_new_entries_of_the
 
 #[tokio::test]
 async fn server_path_adds_the_login_shell_entries_after_the_own_path() {
-    // The home folder of the machine decides the front entries; the tail is the check.
+    // User bin folders may precede the merged entries and Homebrew folders may follow them.
     let out = server_path(Some("/usr/bin:/bin"), async {
         Some("/nvm/bin:/usr/bin".to_string())
     })
     .await;
     let p: Vec<&str> = out.split(':').collect();
-    assert_eq!(&p[p.len() - 3..], ["/usr/bin", "/bin", "/nvm/bin"]);
+    assert!(
+        p.windows(3).any(|p| p == ["/usr/bin", "/bin", "/nvm/bin"]),
+        "{out}"
+    );
 }
 
 #[tokio::test]
