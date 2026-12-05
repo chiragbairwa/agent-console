@@ -669,6 +669,11 @@ impl HostsDialog {
         }
     }
 
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
     /// The hosts from the last load.
     pub fn hosts(&self) -> &[HostInfo] {
         &self.hosts

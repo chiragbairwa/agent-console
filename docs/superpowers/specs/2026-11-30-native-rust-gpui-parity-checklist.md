@@ -228,7 +228,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] M2. Activity feed.
   - Status 2026-12-02: feed rendering untested.
 - [~] M3. Hosts summary in the side panel.
-  - Status 2026-12-02: `hosts_ui.rs` is not wired; no side-panel summary.
+  - Status 2026-12-05: Host cards wired in the side panel. No recorded GUI test.
 - [~] M4. Add Worker: host, agent, model and options, repository list, Browse Folders…, new worktree branch, from branch, template, Start Worker.
   - Status 2026-12-05: wired in the side panel. Request bodies have unit tests. No recorded GUI test.
 - [~] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
@@ -246,9 +246,9 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## N. Remote hosts (`src/hosts.ts`, `src/ssh.ts`, `src/hostpool.ts`, `src/hostcheck.ts`, `src/sendtohost.ts`) — phase 2 core, phase 3 UI
 
 - [~] N1. Hosts dialog: table (Name, Server, Group, Labels, Status, Workers), + Add Host, Import `~/.ssh/config`, Edit, Run Doctor, Open Shell, double-click to connect.
-  - Status 2026-12-02: `hosts_ui.rs` dialog is not wired into the app; no manual check.
+  - Status 2026-12-05: Native host manager wired from the toolbar. No recorded GUI test.
 - [~] N2. Host editor tabs Basic, Advanced, Behaviour, Notes: name, SSH alias or `user@host`, port, key file, ProxyJump, repo folders, tunnel port, group, labels, colour, auto connect, reconnect, sleep warning. Test Connection, Save, Save and Connect.
-  - Status 2026-12-02: host editor is not wired into the app; no manual check.
+  - Status 2026-12-05: Host editor wired from the manager and side panel. No recorded GUI test.
 - [x] N3. No passwords: a `password` key is refused. Duplicate ids are refused.
 - [x] N4. SSH master connection with `BatchMode`. Reverse tunnel on `127.0.0.1:<tunnelPort>` carries hooks and MCP. Port-in-use error names the port.
 - [~] N5. Host state events with latency and last error. Auto reconnect. Boxes show "Host offline". Dead master detection. No orphan master after a crash.
