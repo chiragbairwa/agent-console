@@ -1308,6 +1308,7 @@ impl HostsDialog {
             .py(px(6.))
             .min_w_0()
             .overflow_hidden()
+            .whitespace_nowrap()
             .text_size(px(13.));
         match w {
             Some(w) => c.w(px(w)).flex_none(),
@@ -1376,7 +1377,7 @@ impl HostsDialog {
                 .child(Self::cell(Some(110.)).child("Labels"))
                 .child(Self::cell(None).child("Server"))
                 .child(Self::cell(Some(78.)).child("Status"))
-                .child(Self::cell(Some(56.)).child("Workers"))
+                .child(Self::cell(Some(70.)).child("Workers"))
                 .child(Self::cell(Some(130.)));
             let mut tbl = div().flex().flex_col().child(head);
             for r in rows {
@@ -1447,7 +1448,7 @@ impl HostsDialog {
                     .child(Self::cell(Some(110.)).child(labels))
                     .child(Self::cell(None).child(r.server.clone()))
                     .child(Self::cell(Some(78.)).child(status))
-                    .child(Self::cell(Some(56.)).child(r.workers.to_string()))
+                    .child(Self::cell(Some(70.)).child(r.workers.to_string()))
                     .child(Self::cell(Some(130.)).child(acts));
                 tbl = tbl.child(row);
             }

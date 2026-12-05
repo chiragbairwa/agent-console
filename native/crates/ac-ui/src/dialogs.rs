@@ -454,6 +454,11 @@ pub fn advisor_button_label(icon: &str, label: &str) -> String {
 
 /// The caption of the advisor picker.
 pub const ADVISOR_CAPTION: &str = "Advisor agent";
+
+/// The place of the Advisor agent menu for a click at `click_x`, below the top bar at `top`.
+pub fn seat_anchor(click_x: f32, top: f32) -> (f32, f32) {
+    ((click_x - 12.).max(0.), top)
+}
 /// The note under the advisor picker.
 pub const ADVISOR_NOTE: &str = "The current conversation is kept. It resumes when you switch back.";
 

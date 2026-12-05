@@ -235,3 +235,10 @@ fn seat_pickers() {
         SeatStep::Call("/api/reviewer".into(), json!({ "agent": "codex" }))
     );
 }
+
+/// Finding 4 of the phase 4 checks: the Advisor agent menu opens under its button.
+#[test]
+fn seat_anchor_puts_the_menu_under_the_click() {
+    assert_eq!(seat_anchor(425., 88.), (413., 88.));
+    assert_eq!(seat_anchor(5., 88.), (0., 88.));
+}

@@ -350,6 +350,11 @@ pub struct StepCard {
     pub title: String,
     /// "name · 10:00 → now · 3 min"
     pub sub: String,
+    /// The parts of `sub`, so the card can build it again at the time it renders.
+    pub name: String,
+    pub started_at: Option<f64>,
+    pub ended_at: Option<f64>,
+    pub off: i64,
     /// "Running tests…" (only for a running step).
     pub active: Option<String>,
     /// "→ note"
@@ -362,20 +367,32 @@ pub struct StepCard {
     pub note: Option<String>,
 }
 
+impl StepCard {
+    /// The sub line at the time `now`.
+    pub fn sub_at(&self, now: f64) -> String {
+        let when = match self.started_at {
+            None => "Not started".to_string(),
+            Some(a) => {
+                let end = match self.ended_at {
+                    Some(e) if e != 0. => hhmm_off(e, self.off),
+                    _ => "now".to_string(),
+                };
+                let d = if Some(a) == self.ended_at {
+                    String::new()
+                } else {
+                    dur(self.ended_at.unwrap_or(now) - a)
+                };
+                format!("{} → {} · {}", hhmm_off(a, self.off), end, d)
+            }
+        };
+        format!("{} · {}", self.name, when)
+    }
+}
+
 pub const ACTIONS_CAPTION: &str = "Actions in this step";
 
 pub fn step_card(w: &Worker, t: &Track, i: usize, blocked: bool, now: f64, off: i64) -> StepCard {
     let s = &t.steps[i];
-    let when = match s.started_at {
-        None => "Not started".to_string(),
-        Some(a) => {
-            let end = match s.ended_at {
-                Some(e) if e != 0. => hhmm_off(e, off),
-                _ => "now".to_string(),
-            };
-            format!("{} → {} · {}", hhmm_off(a, off), end, step_dur(s, now))
-        }
-    };
     let calls: Vec<CallRow> = s
         .tools
         .iter()
@@ -400,10 +417,14 @@ pub fn step_card(w: &Worker, t: &Track, i: usize, blocked: bool, now: f64, off: 
     } else {
         None
     };
-    StepCard {
+    let mut card = StepCard {
         marker: marker(s, i, s.status == StepStatus::InProgress && blocked),
         title: format!("Step {} of {}: {}", i + 1, t.steps.len(), s.text),
-        sub: format!("{} · {}", w.name, when),
+        sub: String::new(),
+        name: w.name.clone(),
+        started_at: s.started_at,
+        ended_at: s.ended_at,
+        off,
         active: s
             .active
             .clone()
@@ -412,7 +433,9 @@ pub fn step_card(w: &Worker, t: &Track, i: usize, blocked: bool, now: f64, off: 
         caption: ACTIONS_CAPTION,
         calls,
         note,
-    }
+    };
+    card.sub = card.sub_at(now);
+    card
 }
 
 // ---------- GPUI ----------
@@ -451,7 +474,10 @@ pub struct StepCardView {
 
 impl Render for StepCardView {
     fn render(&mut self, _w: &mut gpui::Window, _cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        step_card_el(&self.card, &self.theme)
+        // The time on the card is read when the card renders, so it matches the row.
+        let mut card = self.card.clone();
+        card.sub = card.sub_at(now_ms());
+        step_card_el(&card, &self.theme)
     }
 }
 

@@ -444,3 +444,21 @@ fn kpi_card_needs() {
         KpiCard::Agents { rows: vec![] }
     );
 }
+
+/// Finding 5 of the phase 4 checks: the hover card computes its time when it renders, so it
+/// matches the row and not the render that built it.
+#[test]
+fn card_sub_at_uses_the_time_it_is_given() {
+    let w = worker("a", "worker", "running", "");
+    let tr = parse_track(&json!({"steps": [
+        {"text": "go", "status": "in_progress", "startedAt": 3_600_000.0, "tools": []},
+        {"text": "later", "status": "pending", "tools": []}]}))
+    .unwrap();
+    let c = step_card(&w, &tr, 0, false, 3_612_000., 0);
+    assert_eq!(c.sub, "name-a · 01:00 → now · 12 s");
+    assert_eq!(c.sub_at(3_623_000.), "name-a · 01:00 → now · 23 s");
+    assert_eq!(
+        step_card(&w, &tr, 1, false, 0., 0).sub_at(9e9),
+        "name-a · Not started"
+    );
+}
