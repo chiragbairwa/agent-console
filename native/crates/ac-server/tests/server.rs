@@ -894,6 +894,38 @@ async fn server_api_ws_state_sends_a_snapshot_first_then_live_events() {
     );
 }
 
+/// G3, review #10: a state socket that falls behind closes. The next connection starts with a fresh
+/// snapshot. The test runtime has one thread, so the socket cannot read while the loop runs.
+#[tokio::test]
+async fn server_api_ws_state_closes_on_lag_and_a_new_socket_gets_a_snapshot() {
+    let c = setup().await;
+    let path = format!("/ws/state?token={TOKEN}");
+    let mut ws = ws_connect(c.server.port(), &path).await;
+    let first = read_json(&mut ws, 300).await;
+    assert_eq!(first[0]["t"], "snapshot");
+    for _ in 0..5000 {
+        c.reg.pulse("nova", "nova");
+    }
+    let mut pulses = 0;
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match ws.next().await {
+                Some(Ok(WsMsg::Text(t))) if t.contains("\"pulse\"") => pulses += 1,
+                Some(Ok(WsMsg::Close(_))) | None | Some(Err(_)) => return true,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await
+    .unwrap_or(false);
+    assert!(closed, "the socket stayed open after lag");
+    assert!(pulses < 5000, "no event was dropped: {pulses}");
+    let mut again = ws_connect(c.server.port(), &path).await;
+    let got = read_json(&mut again, 300).await;
+    assert_eq!(got[0]["t"], "snapshot");
+    let _ = again.close(None).await;
+}
+
 #[tokio::test]
 async fn server_api_terminal_bytes_alone_do_not_count_as_typing_the_typing_frame_does() {
     let c = setup().await;
