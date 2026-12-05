@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks and phases 1 to 3 of the completion handoff): **87 done, 54 partly done, 1 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **123 done, 18 partly done, 1 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -136,21 +136,21 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 ## H. Command bar and delivery (`web/app.ts`, `src/workers.ts`) — phase 1 (UI), phase 2 (core)
 
-- [~] H1. Plain text goes to the advisor. `@name text` goes to one worker. `@reviewer text` goes to the reviewer.
-  - Status 2026-12-05: no `@reviewer` test. The app uses the Rust service (B6 switch done; B6 targets open).
+- [x] H1. Plain text goes to the advisor. `@name text` goes to one worker. `@reviewer text` goes to the reviewer.
+  - Status 2026-12-05: Xvfb GUI check passed for plain text, `@name` and `@reviewer` (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] H2. With a selection, the text goes to each selected box.
-- [~] H3. Queue: a message waits while the user types in that box or a tool runs. The box shows the queued count.
-  - Status 2026-12-05: queued count in the UI untested. The app uses the Rust service.
-- [~] H4. A linked session refuses send with "type in its own tab, or Move into Console".
-  - Status 2026-12-05: UI error for a linked card untested. The app uses the Rust service.
+- [x] H3. Queue: a message waits while the user types in that box or a tool runs. The box shows the queued count.
+  - Status 2026-12-05: Xvfb GUI check passed: "1 queued" on a busy box (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] H4. A linked session refuses send with "type in its own tab, or Move into Console".
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 
 ## I. Advisor and reviewer seats (`src/advisor.ts`, `src/digest.ts`) — phase 2 core, phase 3 UI
 
-- [~] I1. Top bar "Advisor: <agent> ▾" switch with a confirm click.
-  - Status 2026-12-05: Advisor label and two-click seat switch wired. No recorded GUI test.
+- [x] I1. Top bar "Advisor: <agent> ▾" switch with a confirm click.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] I2. Each agent keeps its own conversation in the seat (`lastSessions`). Switch back resumes it.
-- [~] I3. Add Reviewer… (pick the agent), Remove Reviewer, Swap Roles (each seat resumes its own session).
-  - Status 2026-12-05: Reviewer seat picker wired from the advisor menu. No recorded GUI test.
+- [x] I3. Add Reviewer… (pick the agent), Remove Reviewer, Swap Roles (each seat resumes its own session).
+  - Status 2026-12-05: Xvfb GUI check passed: add, swap (Claude and Codex) and remove (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] I4. Status digest every `advisorDigestMin` minutes: one line for each worker. Nothing is sent when nothing changed.
 - [x] I5. Removing the advisor keeps the user cuts of its worker links.
 
@@ -159,105 +159,105 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] J1. Steps from a Markdown checklist in the transcript (`- [ ] 1. …`, `1. [x] …`, `[~]`).
 - [x] J2. Steps from `TodoWrite` and `TaskCreate`/`TaskUpdate`.
 - [x] J3. With no checklist: one step for each prompt.
-- [~] J4. Each step: state (done ✓, running, next), time on the right, tool calls (✓ / ▶) and result on hover.
-  - Status 2026-12-05: Step rows and action tooltips wired in Flow. No recorded GUI test.
-- [~] J5. KPI strip and advisor box KPIs: agents running, steps done, needs you, longest step, finished. Hover shows the current step of each agent.
-  - Status 2026-12-05: isolated Xvfb smoke showed both KPI presentations. Agent details on hover still need a check.
-- [~] J6. Global switch Terminals | Flow. Per-box ⇄ switch. The choice is saved on this client.
-  - Status 2026-12-05: Global and per-box view switches wired. Preferences persist in ui-state.json. No recorded GUI test.
-- [~] J7. Codex boxes and remote boxes show no steps (same as `0.7.0`).
-  - Status 2026-12-05: Flow displays the server step tracks. Linked sessions and shell boxes retain their cards or terminals. No recorded GUI test.
+- [x] J4. Each step: state (done ✓, running, next), time on the right, tool calls (✓ / ▶) and result on hover.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] J5. KPI strip and advisor box KPIs: agents running, steps done, needs you, longest step, finished. Hover shows the current step of each agent.
+  - Status 2026-12-05: Xvfb GUI check passed, with the hover card (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] J6. Global switch Terminals | Flow. Per-box ⇄ switch. The choice is saved on this client.
+  - Status 2026-12-05: Xvfb GUI check passed; both switches survive a restart (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] J7. Codex boxes and remote boxes show no steps (same as `0.7.0`).
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 
 ## K. Canvas and boxes (`web/canvas.ts`, `web/app.ts`, `web/lanes.ts`, `web/restore.ts`) — phase 1
 
-- [~] K1. Infinite canvas: pan, zoom (buttons and Ctrl+wheel), Fit All (`F`), Auto Layout.
-  - Status 2026-12-04: Auto Layout, zoom buttons and minimap wired; no test of GUI behavior. `layout_requests_move_each_box` tests the move requests.
-- [~] K2. Group by Host: one lane for each host with a light frame. Boxes stay draggable.
-  - Status 2026-12-05: Group by Host action and lane frames wired. Lane layout has unit tests. No recorded GUI test.
-- [~] K3. Box: title bar (drag to move, double-click to focus, Shift/Ctrl/Cmd+click to select), host badge, status, queued count.
-  - Status 2026-12-02: no test or recorded check.
-- [~] K4. Box buttons: Focus ⤢, ⇄, More ⋯, purple ● port (drag to another box to connect), resize grip (double-click resets). Size is saved.
-  - Status 2026-12-02: Focus and swap buttons, GUI behaviour unproven.
+- [x] K1. Infinite canvas: pan, zoom (buttons and Ctrl+wheel), Fit All (`F`), Auto Layout.
+  - Status 2026-12-05: Xvfb GUI check passed: Fit All, zoom buttons, Ctrl+wheel, pan, `F`, Auto Layout (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K2. Group by Host: one lane for each host with a light frame. Boxes stay draggable.
+  - Status 2026-12-05: Xvfb GUI check passed: one lane for each host; boxes still drag (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K3. Box: title bar (drag to move, double-click to focus, Shift/Ctrl/Cmd+click to select), host badge, status, queued count.
+  - Status 2026-12-05: Xvfb GUI check passed: drag, double-click focus, Shift+click, host badge, queued count (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K4. Box buttons: Focus ⤢, ⇄, More ⋯, purple ● port (drag to another box to connect), resize grip (double-click resets). Size is saved.
+  - Status 2026-12-05: Xvfb GUI check passed: ⤢, ⇄, ⋯, port link, resize saved and reset (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [~] K5. Live mini terminal in each box (font 8, scrollback 100). Wheel scrolls the terminal. Ctrl+wheel zooms the canvas. A hidden window stops the stream. On resume, the server sends a fresh screen.
-  - Status 2026-12-02: stop for hidden window, wheel, font 8 unproven.
+  - Status 2026-12-05: Xvfb GUI check: live output passes. The wheel does not scroll, because the native terminal sends no mouse reports while tmux has `mouse on` (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] K6. Click a link line to cut it ("Cut Connection").
 - [x] K7. ⋯ menu of a worker: Add to Selection, Focus Terminal, Interrupt, Restart (Resume), Resume Last Session, Start Fresh, Stop, Open in VS Code, Remove Worker.
 - [x] K8. ⋯ menu of the advisor: also Add Reviewer…, Remove Reviewer, Swap Roles.
 - [x] K9. ⋯ menu of a linked card: Move into Console, Add to Selection, Open in VS Code, Unlink (Keeps It Running).
-- [~] K10. Keys: `/` focuses the command bar, `A` selects all, `F` focuses one selected box or fits all, `1`–`9` focus a box, Esc clears.
-  - Status 2026-12-02: keys handled in `canvas.rs`; no test or recorded check.
-- [~] K11. Select All, Clear Selection, Selection panel.
-  - Status 2026-12-04: Clear Selection wired; no test of GUI behavior.
-- [~] K12. Restore on start: pan/zoom, selection and the open focus terminal.
-  - Status 2026-12-05: camera, selection and focus restore after the first snapshot. Writes are debounced and flushed on quit. No recorded GUI test.
+- [x] K10. Keys: `/` focuses the command bar, `A` selects all, `F` focuses one selected box or fits all, `1`–`9` focus a box, Esc clears.
+  - Status 2026-12-05: Xvfb GUI check passed for `/`, `A`, `F`, `1`–`9` and Esc (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K11. Select All, Clear Selection, Selection panel.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K12. Restore on start: pan/zoom, selection and the open focus terminal.
+  - Status 2026-12-05: Xvfb GUI check passed: pan, zoom, selection and focus come back after a restart (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [~] K13. Drop a file on a terminal: the path is typed (the file content is not read).
-  - Status 2026-12-05: the drop handler quotes paths and discards control characters. Unit tests cover both. No recorded GUI drop.
-- [~] K14. Two clients on one box: the last client that fits the terminal sets the size.
-  - Status 2026-12-02: two-client "last wins" rule untested.
+  - Status 2026-12-05: not checked: Xvfb has no drag source. Unit tests cover the path text (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K14. Two clients on one box: the last client that fits the terminal sets the size.
+  - Status 2026-12-05: Xvfb check passed with a second `/ws/term` client: the last client sets the size (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 
 ## L. Focus mode, details and file viewer (`web/term.ts`, `web/viewer.ts`, `src/viewer.ts`, `src/docpath.ts`) — phase 1
 
-- [~] L1. Full-size terminal (font 14, scrollback 5000, cursor blink). It resizes the PTY and gives the box size back on close.
-  - Status 2026-12-02: no cursor blink; untested.
-- [~] L2. Leave with Shift+Esc or Back to Map. Plain Esc goes to the agent.
-  - Status 2026-12-02: Shift+Esc untested.
-- [~] L3. Focus header: Files, Details, Interrupt, Open in VS Code, Send to Host…, Stop.
-  - Status 2026-12-05: Files and Send to Host buttons wired in the focus header. No recorded GUI test.
-- [~] L4. Details panel: activity and data of the box (show or hide).
-  - Status 2026-12-02: details panel untested.
+- [x] L1. Full-size terminal (font 14, scrollback 5000, cursor blink). It resizes the PTY and gives the box size back on close.
+  - Status 2026-12-05: Xvfb GUI check passed: larger font, PTY resize and size back. 0.7.0 has no cursor blink (`cursorBlink: false`), and neither has the native app (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L2. Leave with Shift+Esc or Back to Map. Plain Esc goes to the agent.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L3. Focus header: Files, Details, Interrupt, Open in VS Code, Send to Host…, Stop.
+  - Status 2026-12-05: Xvfb GUI check passed; Send to Host… shows only with a host, as in 0.7.0 (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L4. Details panel: activity and data of the box (show or hide).
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [~] L5. Bracketed paste. Typing and paste send the typing signal.
-  - Status 2026-12-02: typing signal untested.
-- [~] L6. Files: list of `.md` and `.html` below the worker folder, newest first, filter box. No hidden files. `.gitignore` applies in a Git repo.
-  - Status 2026-12-05: File list and filter wired. Unit tests cover list parsing and filtering. No recorded GUI test.
-- [~] L7. Markdown in GitHub style: tables, task lists, code blocks, `mermaid` diagrams.
-  - Status 2026-12-05: Markdown viewer wired. Mermaid opens the browser. No recorded GUI test.
-- [~] L8. HTML files shown as pages. Source button shows plain text.
-  - Status 2026-12-05: Source view wired. Rendered HTML opens in the browser sandbox. No recorded GUI test.
-- [~] L9. Click a `.md` or `.html` path in the focus terminal to open it in the viewer.
-  - Status 2026-12-05: Terminal path clicks wired. A unit test covers UTF-8 hit ranges. No recorded GUI test.
-- [~] L10. Sandbox: each file has its own origin. A script in a file cannot read the token or call the API.
-  - Status 2026-12-05: The viewer uses the sandbox URL for browser previews. No recorded GUI test.
-- [~] L11. Esc closes the viewer. The terminal keeps running.
-  - Status 2026-12-05: Esc and terminal focus restoration wired. No recorded GUI test.
+  - Status 2026-12-05: typing and the typing signal pass on Xvfb. Paste not checked (no clipboard owner) (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L6. Files: list of `.md` and `.html` below the worker folder, newest first, filter box. No hidden files. `.gitignore` applies in a Git repo.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L7. Markdown in GitHub style: tables, task lists, code blocks, `mermaid` diagrams.
+  - Status 2026-12-05: Xvfb GUI check passed; Mermaid opens the browser (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L8. HTML files shown as pages. Source button shows plain text.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L9. Click a `.md` or `.html` path in the focus terminal to open it in the viewer.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L10. Sandbox: each file has its own origin. A script in a file cannot read the token or call the API.
+  - Status 2026-12-05: Xvfb check passed: separate view token, CSP sandbox, API refuses the view token (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L11. Esc closes the viewer. The terminal keeps running.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [~] L12. Files for remote workers through SSH (`src/remotefs.ts`).
-  - Status 2026-12-05: The viewer uses the same worker docs endpoint for local and remote workers. No recorded GUI test.
+  - Status 2026-12-05: needs a real host (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 
 ## M. Side panels and dialogs (`web/index.html`, `web/app.ts`) — phase 1 (needs), phase 3 (rest)
 
 - [x] M1. Needs You panel with Allow, Deny, Answer, Open.
-- [~] M2. Activity feed.
-  - Status 2026-12-02: feed rendering untested.
-- [~] M3. Hosts summary in the side panel.
-  - Status 2026-12-05: Host cards wired in the side panel. No recorded GUI test.
-- [~] M4. Add Worker: host, agent, model and options, repository list, Browse Folders…, new worktree branch, from branch, template, Start Worker.
-  - Status 2026-12-05: wired in the side panel. Request bodies have unit tests. No recorded GUI test.
-- [~] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
-  - Status 2026-12-05: folder chooser overlay wired. Path and listing logic have unit tests. No recorded GUI test.
-- [~] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
-  - Status 2026-12-05: isolated Xvfb smoke opened the empty native Import Sessions dialog. Per-session actions still need GUI checks.
-- [~] M7. Linked card: shows the latest messages from the transcript, polls the session status.
-  - Status 2026-12-05: renders the latest six transcript messages and refreshes visible linked cards. The Rust service polls session status. A live linked-session GUI check remains.
-- [~] M8. Theme: Auto, Light, Dark.
-  - Status 2026-12-04: theme toggle and theme persistence wired; no test of GUI behavior.
-- [~] M9. Version in the header. "Reload for vX" when the client is older than the server.
-  - Status 2026-12-04: server version label wired; no test of GUI behavior. The label displays the server version directly, so no reload prompt is shown.
+- [x] M2. Activity feed.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] M3. Hosts summary in the side panel.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] M4. Add Worker: host, agent, model and options, repository list, Browse Folders…, new worktree branch, from branch, template, Start Worker.
+  - Status 2026-12-05: Xvfb GUI check passed: a worktree worker started from the form (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
+  - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
+  - Status 2026-12-05: Xvfb GUI check passed with a fake outside session (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] M7. Linked card: shows the latest messages from the transcript, polls the session status.
+  - Status 2026-12-05: Xvfb GUI check passed: the card shows the transcript messages (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] M8. Theme: Auto, Light, Dark.
+  - Status 2026-12-05: Xvfb GUI check passed; the choice is saved (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] M9. Version in the header. "Reload for vX" when the client is older than the server.
+  - Status 2026-12-05: Xvfb GUI check passed. The native client shows the server version, so no reload prompt is needed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] M10. Server connection state (● live, ● offline) and auto reconnect.
 
 ## N. Remote hosts (`src/hosts.ts`, `src/ssh.ts`, `src/hostpool.ts`, `src/hostcheck.ts`, `src/sendtohost.ts`) — phase 2 core, phase 3 UI
 
 - [~] N1. Hosts dialog: table (Name, Server, Group, Labels, Status, Workers), + Add Host, Import `~/.ssh/config`, Edit, Run Doctor, Open Shell, double-click to connect.
-  - Status 2026-12-05: isolated Xvfb smoke opened and dismissed the native host manager. Host operations still need GUI checks.
-- [~] N2. Host editor tabs Basic, Advanced, Behaviour, Notes: name, SSH alias or `user@host`, port, key file, ProxyJump, repo folders, tunnel port, group, labels, colour, auto connect, reconnect, sleep warning. Test Connection, Save, Save and Connect.
-  - Status 2026-12-05: Host editor wired from the manager and side panel. No recorded GUI test.
+  - Status 2026-12-05: Xvfb GUI check passed except Open Shell, which needs an up host (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] N2. Host editor tabs Basic, Advanced, Behaviour, Notes: name, SSH alias or `user@host`, port, key file, ProxyJump, repo folders, tunnel port, group, labels, colour, auto connect, reconnect, sleep warning. Test Connection, Save, Save and Connect.
+  - Status 2026-12-05: Xvfb GUI check passed: four tabs; Save writes `config.json` (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] N3. No passwords: a `password` key is refused. Duplicate ids are refused.
 - [x] N4. SSH master connection with `BatchMode`. Reverse tunnel on `127.0.0.1:<tunnelPort>` carries hooks and MCP. Port-in-use error names the port.
 - [~] N5. Host state events with latency and last error. Auto reconnect. Boxes show "Host offline". Dead master detection. No orphan master after a crash.
-  - Status 2026-12-02: review #6 (host pool) open; no orphan-master crash test.
+  - Status 2026-12-05: needs a real host that goes down. On Xvfb a worker on a down host showed the SSH error, not "Host offline" (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [~] N6. Remote spawn, stop, remove and restart in the host tmux. Remote dirs, branches and repos.
-  - Status 2026-12-02: review #2 (spawn ids) open; restart on a host untested.
+  - Status 2026-12-05: needs a real host (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] N7. Shell box: login shell on the host, no agent, no links, no agent access.
 - [~] N8. Send to Host: preflight checks, git bundle of the branch, patch of tracked changes (UTF-8), brief, optional Extra folder by `rsync` 3.0+ (home and hidden home folders refused). A free new host branch (`name`, `name-host`, `-2` …). Step results in the dialog.
-  - Status 2026-12-05: Native Send to Host dialog wired to preview and send routes. The app uses the Rust service. No recorded GUI test.
+  - Status 2026-12-05: the dialog opens on Xvfb. Sending needs a real host (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] N9. Every remote argument is shell-quoted (`src/shq.ts`).
 - [x] N10. Token on the host in files with mode 600.
 

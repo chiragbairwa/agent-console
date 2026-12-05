@@ -70,6 +70,7 @@
     | Focus key-to-pixel latency, 20 samples | min 24.0, median 33.7, p95 43.5, max 45.0 ms (grab step 8.5 ms) | none set |
 
   - Xvfb has no GPU, so the frames probably use a software path. The CPU and memory numbers can be higher than on a real display. A check on a real display is necessary before the targets are judged. B6 stays open for the two missed targets.
+  - 2026-12-05 real display (`REAL=1 bench-linux.sh`, GNOME Wayland 1920x1080 with the GPU, same executable, 6 sessions, 6 attachments): idle PSS 131.9 MB (137.3 MB with the tmux clients), idle CPU 0.0 %; streaming PSS 141.4 MB, streaming CPU 26.0 %. Xvfb inflated both numbers. Both targets are still missed, by about 12 MB and 11 points. The streaming load (about 20 lines a second in each of six sessions) is heavy. Decide the target or reduce the redraw cost. Latency was not measured on the real display (XTest keys could reach another window).
   - Still open: local packaging verification and the six-worker performance targets.
 
 Each batch ends with a whole-batch review and a native release (`native-vX.Y.0`).
