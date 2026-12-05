@@ -55,6 +55,8 @@
   - Build with `bun run build` and, in `native/`, `cargo build --locked -p ac-cli -j 2`. In the repo root run `bun test tests/e2e.test.ts` for Bun, then repeat with `AC_TEST_SERVER_BIN` set to the absolute path of `native/target/debug/agent-console`. In `native/` run `AC_TEST_LIVE=1 cargo test -p ac-client --locked -j 2 --test live -- --ignored` with each binary selection.
   - The tests establish the milestone's shared contract and web smoke. Findings #12–14 and the broader error comparison remain open.
 - [ ] **B6 (switch):** the native app starts the Rust core in its own process (spec section 4). Measure phase 2 targets (120 MB, 15% CPU at 6 workers).
-  - Core integration findings #2, #6, #8, #10 and #11 still need fixes before switching.
+  - Pre-switch fixes landed in `f752584` and `29a05f7`; narrower follow-up parity and stress checks remain in the checklist.
+  - On 2026-12-05 an isolated Xvfb run showed the desktop PID owning the fresh localhost listener and answering health. The same executable passed the headless `serve --no-open` e2e with both display variables removed (21 assertions).
+  - That startup milestone still uses HTTP and WebSockets inside the desktop. Verify the local typed transport separately, along with existing-server fallback, local packaging, and the six-worker performance targets.
 
 Each batch ends with a whole-batch review and a native release (`native-vX.Y.0`).

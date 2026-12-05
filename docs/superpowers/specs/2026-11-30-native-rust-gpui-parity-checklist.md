@@ -13,9 +13,9 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring and B5 contract checks): **64 done, 74 partly done, 4 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring and B5 contract checks): **66 done, 72 partly done, 4 not started** (142 items).
 
-- A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The native app still uses the Bun server. It uses the Rust core after batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
+- A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop starts Rust when it owns the port and can connect to an existing server over HTTP/WebSocket. Direct typed transport is part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
 - Open review findings: `docs/superpowers/reviews/2026-12-02-codex-phase2-b1-b4.md`.
 
@@ -24,11 +24,11 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## A. CLI and process model (`src/cli.ts`, `src/serve.ts`, `src/open.ts`, `src/appwindow.ts`) — phase 2
 
 - [~] A1. `agent-console` with no command starts the server and opens the app. Today it opens the desktop app, or the browser app window when no desktop app is installed.
-  - Status 2026-12-02: `agent-console` opens the browser, not the native app; no test.
+  - Status 2026-12-05: the desktop executable with no command starts the Rust service and shows the canvas. The installed command still needs packaging verification.
 - [~] A2. `agent-console serve` runs the server with no window.
   - Status 2026-12-02: no test for `serve`.
-- [~] A3. `--no-open` starts the server and opens no window.
-  - Status 2026-12-02: no test for `--no-open`.
+- [x] A3. `--no-open` starts the server and opens no window.
+  - Status 2026-12-05: the desktop executable passed the shared `serve --no-open` e2e without a display.
 - [~] A4. `agent-console open` opens the app and starts the console first when it is not running. `open --browser` opens the browser app window.
   - Status 2026-12-02: open flow and `--browser` untested (only `ui_command_*`).
 - [x] A5. Browser app window: Chrome, Edge, Chromium or Brave with `--app`. A normal tab when no Chromium browser exists. WSL uses Edge on the Windows side.
@@ -263,8 +263,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 ## P. Desktop shell (`desktop/src/bun/index.ts`) — phase 1
 
-- [~] P1. Starts the console server when it is not running, then shows the canvas.
-  - Status 2026-12-02: server start untested (phase 1 lists it as done).
+- [x] P1. Starts the console server when it is not running, then shows the canvas.
+  - Status 2026-12-05: the desktop PID owned the localhost listener and opened a canvas on isolated Xvfb.
 - [~] P2. Tray: Open Agent Console, Open in Browser, Retry, Quit (Sessions Keep Running). Closing the window keeps the tray.
   - Status 2026-12-02: menu untested; macOS and Windows not checked.
 - [~] P3. One copy: a second start brings the window to the front (Unix socket `desktop.sock`).
