@@ -19,13 +19,14 @@ jobs:
       run:
         working-directory: native
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Linux packages for GPUI
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libxkbcommon-x11-dev libx11-xcb-dev libvulkan-dev \
-            libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev libasound2-dev
+            libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev libasound2-dev \
+            libgtk-3-dev libayatana-appindicator3-1 tmux
       # rustup reads native/rust-toolchain.toml and installs the pinned toolchain.
       # Install the toolchain that native/rust-toolchain.toml pins.
       - run: rustup toolchain install
