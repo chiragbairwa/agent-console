@@ -43,8 +43,9 @@ jobs:
       matrix:
         include:
           - { name: linux-x64, os: ubuntu-24.04, exe: agent-console-desktop }
-          - { name: macos-arm64, os: macos-latest, exe: agent-console-desktop }
-          - { name: windows-x64, os: windows-latest, exe: agent-console-desktop.exe }
+          - { name: macos-arm64, os: macos-15, exe: agent-console-desktop, cli: darwin-arm64, arch: arm64 }
+          - { name: darwin-x64, os: macos-15-intel, cli: darwin-x64, arch: x86_64 }
+          - { name: windows-x64, os: windows-2025, exe: agent-console-desktop.exe }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -63,9 +64,12 @@ jobs:
             libgtk-3-dev libayatana-appindicator3-1 tmux
       # Install the toolchain that native/rust-toolchain.toml pins.
       - run: rustup toolchain install
-      - run: cargo test --workspace --locked
-      - run: cargo build -p ac-ui --release --locked
+      - if: matrix.exe != ''
+        run: cargo test --workspace --locked
+      - if: matrix.exe != ''
+        run: cargo build -p ac-ui --bin agent-console-desktop --release --locked
       - name: Check the combined binary's CLI entry point
+        if: matrix.exe != ''
         env:
           EXE: ${{ matrix.exe }}
         run: |
@@ -90,15 +94,48 @@ jobs:
           mkdir -p out
           cp "$packages/agent-console_${version}_amd64.deb" \
             "$packages/AgentConsole-${version}-x86_64.AppImage" out/
+      - name: Build and verify the Darwin CLI archive
+        if: matrix.cli != ''
+        env:
+          CLI_PLATFORM: ${{ matrix.cli }}
+          CLI_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          cargo build -p ac-cli --bin agent-console --release --locked
+          mkdir -p out
+          archive="out/agent-console-${TAG#native-v}-$CLI_PLATFORM.tar.gz"
+          tar -czf "$archive" -C target/release agent-console
+          unpacked="$(mktemp -d)"
+          trap 'rm -rf "$unpacked"' EXIT
+          tar -xzf "$archive" -C "$unpacked"
+          [ "$(lipo -archs "$unpacked/agent-console")" = "$CLI_ARCH" ]
+          help="$("$unpacked/agent-console" --help)"
+          grep -q '^Usage:' <<< "$help"
+      - name: Build and verify the arm64 DMG
+        if: matrix.name == 'macos-arm64'
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-icons.py
+          scripts/package-macos.sh target/release/agent-console-desktop "${TAG#native-v}" out
+      - name: Build and verify the Windows MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/package-windows.ps1 -Binary target/release/agent-console-desktop.exe `
+            -Version ($env:TAG -replace '^native-v', '') -OutDir out
       - name: Package the combined executable
+        if: matrix.exe != ''
+        env:
+          EXE: ${{ matrix.exe }}
+          PLATFORM: ${{ matrix.name }}
         run: |
           set -euo pipefail
           mkdir -p out
-          name="agent-console-desktop-${TAG#native-v}-${{ matrix.name }}"
-          if [ "${{ runner.os }}" = Windows ]; then
-            cp "target/release/${{ matrix.exe }}" "out/$name.exe"
+          name="agent-console-desktop-${TAG#native-v}-$PLATFORM"
+          if [[ "$EXE" == *.exe ]]; then
+            cp "target/release/$EXE" "out/$name.exe"
           else
-            tar -czf "out/$name.tar.gz" -C target/release "${{ matrix.exe }}"
+            tar -czf "out/$name.tar.gz" -C target/release "$EXE"
           fi
           ls -l out
       - uses: actions/upload-artifact@v7

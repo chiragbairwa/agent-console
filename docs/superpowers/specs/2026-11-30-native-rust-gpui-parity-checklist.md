@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **128 done, 14 partly done, 1 not started** (143 items).
+**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **128 done, 15 partly done, 0 not started** (143 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -41,7 +41,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: process test of `help`, `-h`, `--help` and a bad command (`3ffe417`).
 - [x] A12. The process reads the `PATH` of the login shell (nvm, fnm, volta, asdf installs of `claude`).
 - [~] A13. One executable file for each OS.
-  - Status 2026-12-06: the native release workflow checks the CLI entry point of the combined executable. The Linux check passed. macOS and Windows builds and manual desktop checks are pending.
+  - Status 2026-12-06. The combined `ac-ui` binary (`agent-console-desktop`) opens the desktop with no arguments and handles explicit CLI commands such as `serve`, `doctor` and `--help`. The `ac-cli` binary (`agent-console`) starts the server with no arguments and supplies the standalone CLI archives. Its `open` command can use `AGENT_CONSOLE_DESKTOP` to point to the bundled desktop executable. Linux help checks passed for both binaries. Hosted macOS and Windows builds and manual desktop checks are pending.
 
 ## B. Config, state and files (`src/paths.ts`, `src/store.ts`, `src/dirs.ts`) — phase 2
 
@@ -286,14 +286,14 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 - [~] Q1. Linux AppImage and `.deb` (installs the command and the app menu entry).
   - Status 2026-12-06: the native release workflow builds, verifies, and stages both packages. The Linux workflow commands passed 13 checks locally. GitHub-hosted release execution is pending.
-- [ ] Q2. macOS `.dmg` (arm64) and CLI archives for darwin-arm64 and darwin-x64.
-  - Status 2026-12-06: the existing workflow packages the combined arm64 executable as a tarball. The DMG needs a macOS build with Apple packaging tools. Separate arm64 and x64 CLI archives need macOS verification on both architectures.
+- [~] Q2. macOS `.dmg` (arm64) and CLI archives for darwin-arm64 and darwin-x64.
+  - Status 2026-12-06. The workflow builds the app bundle and DMG on `macos-15` (arm64) and the standalone CLI archives on `macos-15` and `macos-15-intel` (x64). The app bundle is ad hoc signed. Developer ID signing and notarization are absent. Local checks covered DMG staging with stand-ins for Apple tools and archive extraction and CLI help with a Linux binary. The three macOS outputs are unverified until the hosted jobs run. Finder launch and Gatekeeper behavior are pending. [GitHub-hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 - [~] Q3. Windows `.msi` (new in the native app; workers through WSL or a remote host).
-  - Status 2026-12-06: the workflow packages a portable Windows executable. An MSI build and install check need a Windows runner. Local workers invoke tmux directly and have no WSL adapter. Remote workers need a validated Windows SSH client path for the existing control socket and reverse tunnel.
+  - Status 2026-12-06. The workflow builds an unsigned x64 MSI on `windows-2025` with WiX 3 and checks the extracted payload and its CLI help. Linux `wixl` compiled the installer definition with a fixture payload. WiX execution and Windows Installer extraction are unverified until the hosted job runs. Interactive install, Start menu launch and uninstall are pending. Windows tmux and worker operation are unverified. Local workers invoke tmux directly and have no WSL adapter. Remote workers need a validated Windows SSH client path for the existing control socket and reverse tunnel. [Windows 2025 runner image](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md)
 - [x] Q4. `SHA256SUMS` file.
   - Status 2026-12-06: the release workflow makes and verifies a single checksum file for the staged assets. The exact step passed locally on the Debian package, AppImage, and combined Linux tarball.
 - [~] Q5. Release notes in `release-notes/vX.Y.Z.md`.
-  - Status 2026-12-06: the native workflow validates the tagged version and reads `native/release-notes/native-vX.Y.Z.md` per the native release rules. The top-level `release-notes/v0.3.0.md` already belongs to the legacy release.
+  - Status 2026-12-06. Q5 stays pending. The user deferred the version change and release notes for this milestone. The native workflow validates the tagged version and reads `native/release-notes/native-vX.Y.Z.md` per the native release rules. The top-level `release-notes/v0.3.0.md` belongs to the legacy release.
 - [x] Q6. The native release workflow runs without Bun or Electrobun.
   - Status 2026-12-06: the native workflow uses the committed browser assets, Cargo, and Python for the Linux package smoke test. Bun is used for browser asset regeneration in development. The separate legacy workflow still builds and releases the Bun and Electrobun app.
 
