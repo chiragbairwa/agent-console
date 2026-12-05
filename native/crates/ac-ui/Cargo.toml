@@ -13,6 +13,9 @@ gpui.workspace = true
 gpui_platform.workspace = true
 ac-term = { path = "../ac-term" }
 ac-client = { path = "../ac-client" }
+ac-cli = { path = "../ac-cli" }
+ac-server = { path = "../ac-server" }
+tokio.workspace = true
 async-channel.workspace = true
 serde_json.workspace = true
 serde.workspace = true

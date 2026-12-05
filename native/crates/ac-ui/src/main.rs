@@ -4,7 +4,10 @@
 //! canvas. `--worker <id>` opens that worker in focus mode. The app keeps a
 //! tray icon. Closing the window keeps the app and the sessions running.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use ac_server::serve::{RunningConsole, prepare_process_path, start_console};
 
 use ac_client::{ClientEvent, Endpoint, StateEvent, start};
 use ac_ui::canvas::ConsoleApp;
@@ -15,11 +18,15 @@ use gpui::{
     prelude::*, px, size,
 };
 
-fn arg(name: &str) -> Option<String> {
-    let args: Vec<String> = std::env::args().collect();
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1).cloned())
+async fn start_if_needed() -> Result<Option<RunningConsole>, String> {
+    let endpoint = Endpoint::from_env_and_config();
+    let up = tokio::task::spawn_blocking(move || shell::health(&endpoint))
+        .await
+        .map_err(|e| e.to_string())?;
+    if up {
+        return Ok(None);
+    }
+    start_console().await.map(Some).map_err(|e| e.to_string())
 }
 
 fn open_window(cx: &mut App, app: &Entity<ConsoleApp>) -> Option<WindowHandle<ConsoleApp>> {
@@ -60,6 +67,38 @@ fn save_frame(window: &WindowHandle<ConsoleApp>, cx: &mut AsyncApp) {
 }
 
 fn main() {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mut desktop_args = &args[..];
+    if args
+        .first()
+        .is_some_and(|a| a == "open" && !args.iter().any(|a| a == "--browser"))
+    {
+        desktop_args = &args[1..];
+    }
+    let desktop =
+        desktop_args.is_empty() || desktop_args.first().is_some_and(|arg| arg == "--worker");
+    if (desktop || args.first().is_some_and(|arg| arg == "serve"))
+        && let Err(error) = prepare_process_path()
+    {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("start console runtime");
+    if !desktop {
+        std::process::exit(runtime.block_on(ac_cli::cli::run(&args)));
+    }
+    let worker = desktop_args
+        .windows(2)
+        .find(|pair| pair[0] == "--worker")
+        .map(|pair| pair[1].clone());
+    run_desktop(&runtime, worker);
+}
+
+fn run_desktop(runtime: &tokio::runtime::Runtime, worker: Option<String>) {
     let (act_tx, act_rx) = async_channel::unbounded::<TrayAction>();
 
     // One running copy: a second start shows the first window and exits.
@@ -70,11 +109,15 @@ fn main() {
         return;
     }
 
-    // Start the console server when it does not run (blocks up to 15 s, as the Electrobun app).
-    let start_error = shell::ensure_console();
-    let worker = arg("--worker");
+    let (console, start_error) = match runtime.block_on(start_if_needed()) {
+        Ok(console) => (console, None),
+        Err(error) => (None, Some(error)),
+    };
+    let owned = Arc::new(Mutex::new(console));
     let ep = Endpoint::from_env_and_config();
     let (tx, rx) = start(ep.clone());
+    let retry_console = owned.clone();
+    let runtime_handle = runtime.handle().clone();
 
     gpui_platform::application().run(move |cx: &mut App| {
         ac_ui::input::bind_keys(cx);
@@ -156,10 +199,22 @@ fn main() {
                         cx.update(|cx| cx.open_url(&url));
                     }
                     TrayAction::Retry => {
-                        let err = cx
-                            .background_executor()
-                            .spawn(async { shell::ensure_console() })
-                            .await;
+                        let console = retry_console.clone();
+                        let err = runtime_handle
+                            .spawn(async move {
+                                if console.lock().unwrap().is_some() {
+                                    return None;
+                                }
+                                match start_if_needed().await {
+                                    Ok(started) => {
+                                        *console.lock().unwrap() = started;
+                                        None
+                                    }
+                                    Err(error) => Some(error),
+                                }
+                            })
+                            .await
+                            .unwrap_or_else(|error| Some(error.to_string()));
                         a.update(cx, |a, cx| {
                             a.start_error = err;
                             cx.notify();
@@ -174,6 +229,10 @@ fn main() {
         })
         .detach();
     });
+    let console = owned.lock().unwrap().take();
+    if let Some(console) = console {
+        runtime.block_on(console.shutdown());
+    }
 }
 
 /// The action, or `None` when the timer ends first.

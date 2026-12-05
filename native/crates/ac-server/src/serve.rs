@@ -15,7 +15,7 @@ use ac_core::workers::{Registry, RegistryOpts};
 use anyhow::Result;
 
 use crate::appwindow::{UiKind, UiOpts, ui_command};
-use crate::routes::{ServerOpts, start_server};
+use crate::routes::{ServerHandle, ServerOpts, start_server};
 
 /// How hooks and MCP call back into this program: the binary itself.
 pub fn self_command() -> Vec<String> {
@@ -66,26 +66,44 @@ async fn wait_for_signal() {
     }
 }
 
-/// Run the console. It returns 0 after a signal.
-pub async fn serve(args: &[String]) -> Result<i32> {
-    // tmux, claude and the hooks inherit this PATH (see with_user_bins and login_shell_path).
-    // Do this before anything starts: a launcher start has no PATH from the shell profile.
+/// Import the shell path before the process starts its application threads.
+pub fn prepare_process_path() -> Result<()> {
     if Platform::current() != Platform::Win32 {
-        let path = server_path(
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let path = rt.block_on(server_path(
             std::env::var("PATH").ok().as_deref(),
             login_shell_path(LoginShellOpts::default()),
-        )
-        .await;
-        // SAFETY: this runs at the start, before the console starts a task or a process.
+        ));
+        drop(rt);
+        // SAFETY: the executable calls this before starting a multithreaded runtime or GPUI.
         unsafe { std::env::set_var("PATH", path) };
     }
+    Ok(())
+}
+
+/// A console owned by the current process. Its workers remain alive when it stops.
+pub struct RunningConsole {
+    pub server: Arc<ServerHandle>,
+    pub base: String,
+    pub token: String,
+    pub socket: String,
+    hosts: HostPool,
+    registry: Registry,
+    poll: tokio::task::JoinHandle<()>,
+    digest: Option<tokio::task::JoinHandle<()>>,
+    auto_connect: tokio::task::JoinHandle<()>,
+}
+
+pub async fn start_console() -> Result<RunningConsole> {
     let store = Store::from_env();
     let cfg = store.load_config();
     let port: u16 = std::env::var("AC_PORT")
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(cfg.port);
-    let token = store.get_token();
+    let token = store.try_get_token()?;
     let tmux = Arc::new(Tmux::new(
         &std::env::var("AC_TMUX_SOCKET").unwrap_or_else(|_| "agent-console".into()),
     ));
@@ -112,38 +130,13 @@ pub async fn serve(args: &[String]) -> Result<i32> {
         hostname: None,
     })
     .await?;
-    {
+    let auto_connect = {
         let hosts = hosts.clone();
-        tokio::spawn(async move { hosts.connect_auto().await });
-    }
+        tokio::spawn(async move { hosts.connect_auto().await })
+    };
     if let Err(e) = ensure_advisor(&reg, &cfg).await {
         eprintln!("advisor did not start: {e}");
     }
-
-    let open = format!("{url}/?token={token}");
-    println!("Agent Console: {open}");
-    println!("Sessions: tmux -L {} ls", tmux.socket());
-    // After a restart the old tab reconnects by itself (it retries every 2 s) and keeps its canvas.
-    // Open a new tab only when no page came back.
-    let server = Arc::new(server);
-    if !args.iter().any(|a| a == "--no-open") {
-        let s = server.clone();
-        tokio::spawn(async move {
-            if wait_for_page(|| s.state_subscribers(), 4000).await {
-                println!("An open page reconnected; no new tab.");
-            } else {
-                let ui = ui_command(&open, &UiOpts::default());
-                spawn_detached(&ui.cmd);
-                let what = if ui.kind == UiKind::Desktop {
-                    "desktop app"
-                } else {
-                    "browser"
-                };
-                println!("Opened the {what}.");
-            }
-        });
-    }
-
     let poll = {
         let reg = reg.clone();
         tokio::spawn(async move {
@@ -172,18 +165,63 @@ pub async fn serve(args: &[String]) -> Result<i32> {
         None
     };
 
-    wait_for_signal().await;
-    poll.abort();
-    if let Some(d) = digest {
-        d.abort();
+    Ok(RunningConsole {
+        server: Arc::new(server),
+        base: url,
+        token,
+        socket: tmux.socket(),
+        hosts,
+        registry: reg,
+        poll,
+        digest,
+        auto_connect,
+    })
+}
+
+impl RunningConsole {
+    pub async fn shutdown(self) {
+        self.poll.abort();
+        self.auto_connect.abort();
+        if let Some(digest) = self.digest {
+            digest.abort();
+        }
+        let hosts = self.hosts.all();
+        let links = futures_util::future::join_all(hosts.iter().map(|link| link.disconnect()));
+        let _ = tokio::time::timeout(Duration::from_secs(3), links).await;
+        self.registry.flush();
+        self.server.stop();
     }
-    // Close the ssh links first, but wait at most 3 s.
-    let links = futures_util::future::join_all(hosts.all().into_iter().map(|l| async move {
-        l.disconnect().await;
-    }));
-    let _ = tokio::time::timeout(Duration::from_secs(3), links).await;
-    reg.flush();
-    server.stop();
+}
+
+/// Run the console. It returns 0 after a signal.
+pub async fn serve(args: &[String]) -> Result<i32> {
+    let console = start_console().await?;
+    let open = format!("{}/?token={}", console.base, console.token);
+    println!("Agent Console: {open}");
+    println!("Sessions: tmux -L {} ls", console.socket);
+    // Give a previously-open browser tab a chance to reconnect.
+    let browser = (!args.iter().any(|a| a == "--no-open")).then(|| {
+        let server = console.server.clone();
+        tokio::spawn(async move {
+            if wait_for_page(|| server.state_subscribers(), 4000).await {
+                println!("An open page reconnected; no new tab.");
+            } else {
+                let ui = ui_command(&open, &UiOpts::default());
+                spawn_detached(&ui.cmd);
+                let what = if ui.kind == UiKind::Desktop {
+                    "desktop app"
+                } else {
+                    "browser"
+                };
+                println!("Opened the {what}.");
+            }
+        })
+    });
+    wait_for_signal().await;
+    if let Some(browser) = browser {
+        browser.abort();
+    }
+    console.shutdown().await;
     Ok(0)
 }
 
