@@ -148,11 +148,11 @@ Run on 2026-12-05 by Claude with `native/scripts/gui-lab.sh` and `native/scripts
 ### Findings
 
 1. Fixed: K5. The native terminal sent no mouse reports. Now it sends them when tmux asks.
-2. Esc does not close the ⋯ box menu. In 0.7.0, Esc closes an open menu first.
-3. An API error shows as a toast "Error: /api/send: …" that stays on screen. 0.7.0 writes "Error: …" into the Activity feed.
-4. The Advisor agent menu opens at the left edge of the window, not under its button.
-5. In Flow, the hover card of a running step shows a shorter time than the row (12 s and 23 s).
-6. The "Workers" header of the Hosts table wraps onto two lines.
-7. A worker on a down host tries an SSH attach, and its box shows the SSH error, not "Host offline".
-8. New boxes (a new worker, a new reviewer) can land on top of boxes that the user moved.
+2. Fixed: Esc closes an open popup first, as in 0.7.0.
+3. Fixed: a failed request writes "Error: <error>" into the Activity feed, as in 0.7.0. The toast is gone.
+4. Fixed: the Advisor agent menu opens under its button.
+5. Fixed: the hover card reads its time when it renders.
+6. Fixed: the Workers column is 70 px, and table cells do not wrap.
+7. No change: 0.7.0 does the same (the server runs the same attach). "Host offline" is the task text.
+8. No change: 0.7.0 uses the same slot rule.
 9. Checklist L1 asked for a blinking cursor, but 0.7.0 has `cursorBlink: false`.
