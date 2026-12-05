@@ -30,6 +30,8 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 20 | 4 | B6 | The boxes repaint at most every 200 ms (5 times a second), the user's choice | `ac-ui/src/term_view.rs`, `ac-ui/tests/term_view.rs` | `canvas_boxes_repaint_at_most_5_times_a_second`; real-display bench | pass | RED seen before the change. Streaming CPU 18.3 % → 13.7 %. |
 | 21 | 4 | P (window frame) | The app draws its own frame on Linux: title bar from the top bar (drag to move, double-click to maximize), minimize/maximize/close buttons, resize edges, shadow and rounded corners (GNOME on Wayland draws none) | `ac-ui/src/{frame,canvas,main,lib}.rs`, `ac-ui/tests/frame.rs` | 5 `frame` tests; Xvfb with `AC_FORCE_CSD=1`: the buttons show, Fit All still works, ✕ closes the window and the app keeps running | pass | RED seen before the code. Drag, resize and minimize need a real desktop: check on GNOME. |
 
+| 22 | 4 | P7 | Record the five Linux frame checks in the parity checklist | `2026-11-30-native-rust-gpui-parity-checklist.md` | GNOME Wayland manual check | gui | Row 21 records the prior unit and Xvfb checks. |
+
 ## Bulk gate log
 
 | Date and time | Phase | Rows | fmt | clippy | cargo test (pass/fail/ignored) | bun test / typecheck | Duration |
