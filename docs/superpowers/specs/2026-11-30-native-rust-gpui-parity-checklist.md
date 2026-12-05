@@ -268,7 +268,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] P2. Tray: Open Agent Console, Open in Browser, Retry, Quit (Sessions Keep Running). Closing the window keeps the tray.
   - Status 2026-12-06: all four menu actions passed with a private D-Bus tray and Xvfb. Closing the window keeps the same process and server alive. Quit keeps the fake advisor session alive. macOS and Windows tray checks are pending.
 - [~] P3. One copy: a second start brings the window to the front (Unix socket `desktop.sock`).
-  - Status 2026-12-06: isolated X11 captures the activation request for the existing window. After close, a second launch reopens the window in the first process. Wayland and macOS focus behavior is pending. The socket name is shared with Electrobun.
+  - Status 2026-12-06: X11 and GNOME Wayland captured activation requests for the existing window. On both, a second launch after close reopened the window in the first process. macOS and GNOME foreground focus are pending. The socket name is shared with Electrobun.
 - [x] P4. Window size and position saved in `desktop-window.json`.
 - [x] P5. Error page with Retry when the server does not start.
   - Status 2026-12-06: an occupied port shows the error page. Clicking Retry after freeing the port starts the server in the same process on Xvfb.
@@ -280,7 +280,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   3. Minimize, maximize, restore, and close using the window buttons. Closing keeps the app in the tray.
   4. Resize from all four edges and all four corners. Check that the cursor changes on the edges.
   5. Check the shadow and rounded corners. Both disappear when the window is maximized or tiled.
-  - Status 2026-12-06: frame unit tests and forced-frame Xvfb button rendering passed on 2026-12-05. The GNOME Wayland trace confirms move, maximize, minimize, and window close. Restore, all resize directions and cursors, shadow and corner appearance, and continued tray access on GNOME are pending.
+  - Status 2026-12-06: frame unit tests and forced-frame Xvfb button rendering passed on 2026-12-05. The GNOME Wayland trace confirms move, maximize, minimize, and window close. The same process kept its server and tray registration after close. Restore, all resize directions and cursors, and shadow and corner appearance are pending.
 
 ## Q. Packaging and release (`.github/workflows`, `scripts/build.ts`) — phase 4
 
