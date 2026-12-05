@@ -14,7 +14,9 @@ use ac_core::fakes::FakeTmux;
 use ac_core::store::Store;
 use ac_core::types::Role;
 use ac_core::workers::{Registry, RegistryOpts, SpawnInput};
-use ac_server::mcp::{check_post_headers, handle_mcp_http, http_other_method, run_stdio_io};
+use ac_server::mcp::{
+    check_post_headers, handle_mcp_http, handle_mcp_post, http_other_method, run_stdio_io,
+};
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -746,43 +748,155 @@ async fn http_header_checks_follow_the_sdk_transport() {
     let ok = check_post_headers(
         Some("application/json, text/event-stream"),
         Some("application/json; charset=utf-8"),
-        Some("2025-06-18"),
     );
     assert!(ok.is_none());
     assert_eq!(
-        check_post_headers(Some("application/json"), Some("application/json"), None)
+        check_post_headers(Some("application/json"), Some("application/json"))
             .unwrap()
             .0,
         406
     );
     assert_eq!(
-        check_post_headers(None, Some("application/json"), None)
+        check_post_headers(None, Some("application/json"))
             .unwrap()
             .0,
         406
     );
     let acc = Some("application/json, text/event-stream");
-    assert_eq!(
-        check_post_headers(acc, Some("text/plain"), None).unwrap().0,
-        415
+    assert_eq!(check_post_headers(acc, Some("text/plain")).unwrap().0, 415);
+}
+
+fn header_of(h: &[(String, String)], k: &str) -> Option<String> {
+    h.iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(k))
+        .map(|(_, v)| v.clone())
+}
+
+/// Review #12: GET and DELETE answer as the stateless SDK transport does.
+#[tokio::test]
+async fn http_get_and_delete_follow_the_sdk_transport_review_12() {
+    let sse = Some("text/event-stream");
+    let (s, _, b) = http_other_method("GET", Some("application/json"), None);
+    assert_eq!(s, 406);
+    assert!(
+        String::from_utf8(b)
+            .unwrap()
+            .contains("Not Acceptable: Client must accept text/event-stream")
     );
-    let (s, _, b) = check_post_headers(acc, Some("application/json"), Some("1999-01-01")).unwrap();
+    assert_eq!(http_other_method("GET", None, None).0, 406);
+    let (s, _, b) = http_other_method("GET", sse, Some("1999-01-01"));
     assert_eq!(s, 400);
     assert!(
         String::from_utf8(b)
             .unwrap()
             .contains("Unsupported protocol version: 1999-01-01")
     );
+    let (s, h, b) = http_other_method("GET", sse, Some("2025-06-18"));
+    assert_eq!(s, 200);
+    assert_eq!(
+        header_of(&h, "content-type").as_deref(),
+        Some("text/event-stream")
+    );
+    assert_eq!(
+        header_of(&h, "cache-control").as_deref(),
+        Some("no-cache, no-transform")
+    );
+    assert!(b.is_empty());
+    assert_eq!(http_other_method("GET", sse, None).0, 200);
+    assert_eq!(http_other_method("DELETE", None, None).0, 200);
+    assert_eq!(http_other_method("DELETE", None, Some("1999-01-01")).0, 400);
+    let (s, h, _) = http_other_method("PUT", sse, None);
+    assert_eq!(s, 405);
+    assert_eq!(header_of(&h, "allow").as_deref(), Some("GET, POST, DELETE"));
 }
 
+fn init_msg(client_info: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client_info } })
+}
+
+/// Review #13: `clientInfo` needs a string name and version. The protocol header is checked after the
+/// body is decoded, and not for a valid initialize.
 #[tokio::test]
-async fn http_other_methods_get_405_and_delete_gets_200() {
-    let (s, h, _) = http_other_method("GET");
-    assert_eq!(s, 405);
-    assert!(
-        h.iter()
-            .any(|(k, v)| k == "allow" && v == "GET, POST, DELETE")
+async fn http_initialize_schema_and_protocol_header_order_review_13() {
+    let c = setup().await;
+    let v = rpc_json(&c, "worker", init_msg(json!({}))).await;
+    assert_eq!(v["error"]["code"], -32603);
+    let issues: Value = serde_json::from_str(v["error"]["message"].as_str().unwrap()).unwrap();
+    let paths: Vec<Value> = issues
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["path"].clone())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            json!(["params", "clientInfo", "name"]),
+            json!(["params", "clientInfo", "version"])
+        ]
     );
-    assert_eq!(http_other_method("DELETE").0, 200);
-    assert_eq!(http_other_method("PUT").0, 405);
+
+    let bad = Some("1999-01-01");
+    let body = |m: Value| m.to_string().into_bytes();
+    let good_init = init_msg(json!({ "name": "c", "version": "1" }));
+    let (s, _, _) = handle_mcp_post(&c.reg, "nova", &body(good_init), bad).await;
+    assert_eq!(s, 200, "a valid initialize skips the protocol check");
+    let (s, _, b) = handle_mcp_post(&c.reg, "nova", &body(list()), bad).await;
+    assert_eq!(s, 400);
+    assert!(
+        String::from_utf8(b)
+            .unwrap()
+            .contains("Unsupported protocol version: 1999-01-01")
+    );
+    // An initialize that fails the schema is not an initialization: the header check applies.
+    let (s, _, _) = handle_mcp_post(&c.reg, "nova", &body(init_msg(json!({}))), bad).await;
+    assert_eq!(s, 400);
+    // A body that is not JSON fails first.
+    let (s, _, b) = handle_mcp_post(&c.reg, "nova", b"{", bad).await;
+    assert_eq!(s, 400);
+    assert!(String::from_utf8(b).unwrap().contains("-32700"));
+    // A known header passes.
+    assert_eq!(
+        handle_mcp_post(&c.reg, "nova", &body(list()), Some("2025-06-18"))
+            .await
+            .0,
+        200
+    );
+}
+
+/// Review #14: the requests of a batch run together. Two `ask_user` calls wait at the same time.
+#[tokio::test]
+async fn http_batch_members_run_together_review_14() {
+    let c = Arc::new(setup().await);
+    let ask = |id: u32, q: &str| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": "ask_user", "arguments": { "question": q } } })
+    };
+    let batch = json!([ask(1, "Q1"), ask(2, "Q2")]).to_string();
+    let c2 = c.clone();
+    let p =
+        tokio::spawn(async move { handle_mcp_http(&c2.reg, "advisor", batch.as_bytes()).await });
+    let mut needs = vec![];
+    for _ in 0..100 {
+        needs = c.reg.needs();
+        if needs.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(needs.len(), 2, "both questions wait together: {needs:?}");
+    for n in &needs {
+        c.reg.resolve_need(
+            &n.nid,
+            ac_core::workers::NeedDecision::Answer,
+            Some(&format!("A-{}", n.text)),
+        );
+    }
+    let (s, _, b) = p.await.unwrap();
+    assert_eq!(s, 200);
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!(v[0]["id"], 1);
+    assert_eq!(v[0]["result"]["content"][0]["text"], "A-Q1");
+    assert_eq!(v[1]["result"]["content"][0]["text"], "A-Q2");
 }

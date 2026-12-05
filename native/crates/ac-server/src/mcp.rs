@@ -357,6 +357,14 @@ async fn handle_request(
                     issues.push(issue("object", &["params", k], p(k)));
                 }
             }
+            // The SDK `Implementation` schema: `name` and `version` are strings (review #13).
+            if let Some(Value::Object(info)) = p("clientInfo") {
+                for k in ["name", "version"] {
+                    if !info.get(k).is_some_and(Value::is_string) {
+                        issues.push(issue("string", &["params", "clientInfo", k], info.get(k)));
+                    }
+                }
+            }
             if !issues.is_empty() {
                 return issues_msg(id, issues);
             }
@@ -421,18 +429,21 @@ async fn handle_request(
 
 /// The answers to one message or a batch. `None` means that there is nothing to answer (202).
 /// `Err` is a ready HTTP/transport error: (status, code, message).
+/// `protocol` is the `mcp-protocol-version` header of an HTTP request (`None` for stdio). As in the
+/// SDK, it is checked after the body is decoded, and only when no message is a valid initialize.
 async fn process(
     role: Role,
     be: &Backend<'_>,
     body: &Value,
-) -> Result<Option<Value>, (u16, i32, &'static str)> {
+    protocol: Option<&str>,
+) -> Result<Option<Value>, (u16, i32, String)> {
     let items: Vec<&Value> = match body {
         Value::Array(a) => {
             if a.len() > MAX_BATCH {
                 return Err((
                     400,
                     -32600,
-                    "Invalid Request: Batch must not exceed 100 messages",
+                    "Invalid Request: Batch must not exceed 100 messages".into(),
                 ));
             }
             a.iter().collect()
@@ -443,39 +454,70 @@ async fn process(
     for i in items {
         match classify(i) {
             Some(m) => msgs.push(m),
-            None => return Err((400, -32700, "Parse error: Invalid JSON-RPC message")),
+            None => {
+                return Err((400, -32700, "Parse error: Invalid JSON-RPC message".into()));
+            }
         }
     }
-    let inits = msgs
-        .iter()
-        .filter(|m| {
-            matches!(
-                m,
-                Msg::Request {
-                    method: "initialize",
-                    ..
-                }
-            )
-        })
-        .count();
+    // The SDK counts a message as initialization only when it fits the whole schema.
+    let inits = msgs.iter().filter(|m| is_valid_initialize(m)).count();
     if inits > 0 && msgs.len() > 1 {
         return Err((
             400,
             -32600,
-            "Invalid Request: Only one initialization request is allowed",
+            "Invalid Request: Only one initialization request is allowed".into(),
         ));
     }
-    let mut out = vec![];
-    for m in msgs {
-        if let Msg::Request { id, method, params } = m {
-            out.push(handle_request(role, be, id, method, params).await);
-        }
+    if inits == 0
+        && let Some(e) = protocol_error(protocol)
+    {
+        return Err((400, -32000, e));
     }
+    // The SDK starts the handlers of a batch together and waits for all replies (review #14).
+    let mut out: Vec<Value> =
+        futures_util::future::join_all(msgs.into_iter().filter_map(|m| match m {
+            Msg::Request { id, method, params } => {
+                Some(handle_request(role, be, id, method, params))
+            }
+            _ => None,
+        }))
+        .await;
     Ok(match out.len() {
         0 => None,
         1 => out.pop(),
         _ => Some(Value::Array(out)),
     })
+}
+
+/// True for an `initialize` request that passes the SDK `InitializeRequestSchema`.
+fn is_valid_initialize(m: &Msg<'_>) -> bool {
+    let Msg::Request {
+        method: "initialize",
+        params: Some(p),
+        ..
+    } = m
+    else {
+        return false;
+    };
+    let info = p.get("clientInfo").and_then(Value::as_object);
+    p.get("protocolVersion").is_some_and(Value::is_string)
+        && p.get("capabilities").is_some_and(Value::is_object)
+        && info.is_some_and(|i| {
+            i.get("name").is_some_and(Value::is_string)
+                && i.get("version").is_some_and(Value::is_string)
+        })
+}
+
+/// The message of the SDK `validateProtocolVersion`, or `None` when the header is missing or known.
+fn protocol_error(protocol: Option<&str>) -> Option<String> {
+    let v = protocol?;
+    if SUPPORTED_VERSIONS.contains(&v) {
+        return None;
+    }
+    Some(format!(
+        "Bad Request: Unsupported protocol version: {v} (supported versions: {})",
+        SUPPORTED_VERSIONS.join(", ")
+    ))
 }
 
 // ---------- HTTP ----------
@@ -491,12 +533,9 @@ pub fn http_error(status: u16, code: i32, message: &str) -> HttpReply {
 }
 
 /// The checks of the headers of a POST that the SDK transport does before it reads the body.
-/// `None` means that the request can go on to `handle_mcp_http`.
-pub fn check_post_headers(
-    accept: Option<&str>,
-    content_type: Option<&str>,
-    protocol_version: Option<&str>,
-) -> Option<HttpReply> {
+/// `None` means that the request can go on to `handle_mcp_post`. The protocol version is checked
+/// later, after the body is decoded (review #13).
+pub fn check_post_headers(accept: Option<&str>, content_type: Option<&str>) -> Option<HttpReply> {
     if !accept.is_some_and(|a| a.contains("application/json") && a.contains("text/event-stream")) {
         return Some(http_error(
             406,
@@ -518,26 +557,44 @@ pub fn check_post_headers(
             "Unsupported Media Type: Content-Type must be application/json",
         ));
     }
-    if let Some(v) = protocol_version
-        && !SUPPORTED_VERSIONS.contains(&v)
-    {
-        return Some(http_error(
-            400,
-            -32000,
-            &format!(
-                "Bad Request: Unsupported protocol version: {v} (supported versions: {})",
-                SUPPORTED_VERSIONS.join(", ")
-            ),
-        ));
-    }
     None
 }
 
-/// The answer for a method of `/mcp` other than POST. The console keeps no session and no stream:
-/// GET gets 405, which the MCP spec allows. DELETE gets 200 (the TS transport ends a session that
-/// does not exist, and answers 200).
-pub fn http_other_method(method: &str) -> HttpReply {
+/// The answer for a method of `/mcp` other than POST, as the stateless SDK transport gives it
+/// (review #12). GET needs `text/event-stream` in Accept (else 406) and a known protocol version
+/// (else 400). Then it gets an empty event stream that ends at once: the TS handler closes the
+/// server when the request ends. DELETE checks the protocol version, then answers 200.
+/// Other methods get 405.
+pub fn http_other_method(
+    method: &str,
+    accept: Option<&str>,
+    protocol_version: Option<&str>,
+) -> HttpReply {
+    if method.eq_ignore_ascii_case("GET") {
+        if !accept.is_some_and(|a| a.contains("text/event-stream")) {
+            return http_error(
+                406,
+                -32000,
+                "Not Acceptable: Client must accept text/event-stream",
+            );
+        }
+        if let Some(e) = protocol_error(protocol_version) {
+            return http_error(400, -32000, &e);
+        }
+        return (
+            200,
+            vec![
+                ("content-type".into(), "text/event-stream".into()),
+                ("cache-control".into(), "no-cache, no-transform".into()),
+                ("x-accel-buffering".into(), "no".into()),
+            ],
+            vec![],
+        );
+    }
     if method.eq_ignore_ascii_case("DELETE") {
+        if let Some(e) = protocol_error(protocol_version) {
+            return http_error(400, -32000, &e);
+        }
         return (200, vec![], vec![]);
     }
     let v = json!({ "jsonrpc": "2.0", "error": { "code": -32000, "message": "Method not allowed." }, "id": null });
@@ -555,6 +612,16 @@ pub fn http_other_method(method: &str) -> HttpReply {
 /// `caller_id` is the `x-ac-id` header; the token was checked before this runs.
 /// Returns the status, the headers and the body.
 pub async fn handle_mcp_http(reg: &Registry, caller_id: &str, body: &[u8]) -> HttpReply {
+    handle_mcp_post(reg, caller_id, body, None).await
+}
+
+/// `handle_mcp_http` with the `mcp-protocol-version` header of the request.
+pub async fn handle_mcp_post(
+    reg: &Registry,
+    caller_id: &str,
+    body: &[u8],
+    protocol_version: Option<&str>,
+) -> HttpReply {
     let Some(role) = reg.get(caller_id).map(|w| w.role) else {
         return (
             404,
@@ -574,8 +641,8 @@ pub async fn handle_mcp_http(reg: &Registry, caller_id: &str, body: &[u8]) -> Ht
         reg,
         caller: caller_id,
     };
-    match process(role, &be, &v).await {
-        Err((s, c, m)) => http_error(s, c, m),
+    match process(role, &be, &v, protocol_version).await {
+        Err((s, c, m)) => http_error(s, c, &m),
         Ok(None) => (202, vec![], vec![]),
         Ok(Some(a)) => (
             200,
@@ -598,6 +665,8 @@ where
     let mut tasks = tokio::task::JoinSet::new();
     let mut lines = reader.lines();
     while let Ok(Some(line)) = lines.next_line().await {
+        // Drop the finished tasks, so a long session does not keep every record (review #14).
+        while tasks.try_join_next().is_some() {}
         let line = line.trim_end_matches('\r');
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             continue;
@@ -619,7 +688,7 @@ where
                 token: &token,
                 caller: &id,
             };
-            let Ok(Some(answer)) = process(role, &be, &v).await else {
+            let Ok(Some(answer)) = process(role, &be, &v, None).await else {
                 return;
             };
             let mut w = out.lock().await;

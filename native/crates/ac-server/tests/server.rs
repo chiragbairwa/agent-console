@@ -39,13 +39,38 @@ const AUTH: (&str, &str) = ("x-ac-token", TOKEN);
 /// session, because `/proc/<pid>/environ` keeps the start environment.
 const EXT_PID: u32 = 999_999_999;
 
+static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+
+/// The log of the fake `code` command.
+fn code_log() -> PathBuf {
+    init_env();
+    DIR.get().unwrap().path().join("code.log")
+}
+
 fn init_env() {
-    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
     DIR.get_or_init(|| {
         let d = tempfile::tempdir().unwrap();
         // SAFETY: this runs one time, before a test reads the variable.
         unsafe {
             std::env::set_var("AC_CONFIG_DIR", d.path());
+            // A fake `code` comes first on PATH, so open-editor never starts the real editor.
+            let bin = d.path().join("fake-bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let code = bin.join("code");
+            std::fs::write(
+                &code,
+                format!(
+                    "#!/bin/sh\necho \"$@\" >> '{}'\n",
+                    d.path().join("code.log").display()
+                ),
+            )
+            .unwrap();
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&code, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            let path = std::env::var("PATH").unwrap_or_default();
+            std::env::set_var("PATH", format!("{}:{path}", bin.display()));
             // The console sets AC_ID in a session. A session file of a managed process is skipped then.
             std::env::remove_var("AC_ID");
         }
@@ -748,6 +773,32 @@ async fn server_api_post_api_needs_nid_resolves_a_need() {
     assert_eq!(p.await.decision, NeedDecision::Deny);
 }
 
+/// Review #19: the send route turns the text into a string as JavaScript `String` does.
+#[tokio::test]
+async fn post_api_send_coerces_the_text_as_javascript_string_review_19() {
+    let c = setup().await;
+    let cases = [
+        (json!({ "a": 1 }), "[object Object]"),
+        (json!([1, null, "x", [2, 3]]), "1,,x,2,3"),
+        (json!(1.5), "1.5"),
+        (json!(2.0), "2"),
+        (json!(1e21), "1e+21"),
+        (json!(true), "true"),
+    ];
+    for (text, want) in cases {
+        let r = post(
+            &c.base,
+            "/api/send",
+            &[AUTH],
+            json!({ "targets": ["nova"], "text": text }),
+        )
+        .await;
+        assert_eq!(r.status, 200, "{}", r.text);
+        let last = c.tmux.of("sendText").last().unwrap().args[1].clone();
+        assert_eq!(last, json!(want));
+    }
+}
+
 /// E6: each need kind reaches the state through its own route and takes its own action.
 #[tokio::test]
 async fn needs_of_each_kind_come_from_hooks_and_tools_and_resolve_by_route() {
@@ -1044,6 +1095,59 @@ async fn mcp_body_limit_matches_the_sdk() {
         response.text,
         r#"{"jsonrpc":"2.0","error":{"code":-32000,"message":"Payload Too Large: Request body must not exceed 4194304 bytes"},"id":null}"#
     );
+}
+
+/// Review #12 and #13 through the HTTP entry point.
+#[tokio::test]
+async fn mcp_get_delete_and_protocol_header_follow_the_sdk_over_http() {
+    let c = setup().await;
+    let base = [AUTH, ("x-ac-id", "nova")];
+    let with = |extra: &[(&'static str, &'static str)]| {
+        let mut h = base.to_vec();
+        h.extend_from_slice(extra);
+        h
+    };
+    let r = req(
+        &c.base,
+        "GET",
+        "/mcp",
+        &with(&[("accept", "text/event-stream")]),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.h("content-type").as_deref(), Some("text/event-stream"));
+    assert_eq!(r.text, "");
+    let r = req(
+        &c.base,
+        "GET",
+        "/mcp",
+        &with(&[("accept", "application/json")]),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 406);
+    let bad = ("mcp-protocol-version", "1999-01-01");
+    let r = req(&c.base, "DELETE", "/mcp", &with(&[bad]), None).await;
+    assert_eq!(r.status, 400);
+    assert_eq!(
+        req(&c.base, "DELETE", "/mcp", &base, None).await.status,
+        200
+    );
+    let post_h = with(&[
+        ("content-type", "application/json"),
+        ("accept", "application/json, text/event-stream"),
+        bad,
+    ]);
+    let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": { "name": "c", "version": "1" } } });
+    let r = req(&c.base, "POST", "/mcp", &post_h, Some(init.to_string())).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let ping = json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
+    let r = req(&c.base, "POST", "/mcp", &post_h, Some(ping.to_string())).await;
+    assert_eq!(r.status, 400);
+    assert!(r.text.contains("Unsupported protocol version: 1999-01-01"));
 }
 
 #[tokio::test]
@@ -2093,6 +2197,22 @@ async fn file_viewer_routes_get_api_workers_id_docs_lists_the_files_and_gives_th
     assert!(!view.contains(TOKEN));
 }
 
+/// Review #18: the docs reply has the `0.7.0` field order and no `truncated` when false. The dirs
+/// reply writes `places` before `dirs`.
+#[tokio::test]
+async fn docs_and_dirs_replies_keep_the_field_order_review_18() {
+    let c = setup().await;
+    let (d, _, _) = docs(&c).await;
+    let keys: Vec<&String> = d.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["root", "files", "view"]);
+    let path = c.root.to_string_lossy().replace('/', "%2F");
+    let j = get(&c.base, &format!("/api/dirs?path={path}"), &[AUTH])
+        .await
+        .json();
+    let keys: Vec<&String> = j.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["path", "parent", "places", "dirs"]);
+}
+
 #[tokio::test]
 async fn file_viewer_routes_the_docs_list_needs_the_console_token() {
     let c = setup().await;
@@ -2290,4 +2410,359 @@ async fn local_service_and_http_observe_the_same_worker_state() {
             .iter()
             .any(|w| w["id"] == "nova" && w["x"] == 71.0)
     );
+}
+
+// ---------- parity C5, C6, C8, C9, C10, C11, C15 ----------
+
+/// C5: `GET /api/workers` serves only the sub-routes of one worker. Anything else is 404.
+#[tokio::test]
+async fn get_api_workers_without_a_known_sub_route_is_404_not_found() {
+    let c = setup().await;
+    for path in [
+        "/api/workers",
+        "/api/workers/nova",
+        "/api/workers/nova/bogus",
+        "/api/workers/nobody/transcript",
+    ] {
+        let r = get(&c.base, path, &[AUTH]).await;
+        assert_eq!(
+            (r.status, r.json()),
+            (404, json!({ "error": "not found" })),
+            "{path}"
+        );
+    }
+}
+
+/// C6: disconnect answers with the new link state. An unknown host or action is 404.
+#[tokio::test]
+async fn post_api_hosts_disconnect_answers_with_the_link_state() {
+    let c = setup().await;
+    let a = api_start(&c).await;
+    apost(&a, "/api/hosts/mac/connect", json!({})).await;
+    let r = apost(&a, "/api/hosts/mac/disconnect", json!({})).await;
+    assert_eq!(
+        (r.status, r.json()),
+        (200, json!({ "ok": true, "state": "down" }))
+    );
+    assert_eq!(a.hosts.link("mac").unwrap().state(), LinkState::Down);
+    let r = apost(&a, "/api/hosts/nope/disconnect", json!({})).await;
+    assert_eq!(
+        (r.status, r.json()),
+        (404, json!({ "error": "unknown host" }))
+    );
+    let r = apost(&a, "/api/hosts/mac/bogus", json!({})).await;
+    assert_eq!(
+        (r.status, r.json()),
+        (404, json!({ "error": "unknown action" }))
+    );
+}
+
+/// C8: the transcript route gives the last messages of the session. No session gives none.
+#[tokio::test]
+async fn get_api_workers_id_transcript_reads_the_session_transcript() {
+    let c = setup().await;
+    let r = get(&c.base, "/api/workers/nova/transcript", &[AUTH]).await;
+    assert_eq!((r.status, r.json()), (200, json!({ "messages": [] })));
+    let _g = HOME_LOCK.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let cwd = c.reg.get("nova").unwrap().cwd;
+    let file = ac_core::external::transcript_path_in(home.path(), &cwd, "sess-7");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        concat!(
+            r#"{"type":"user","message":{"role":"user","content":"hello"}}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi there"}]}}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    c.reg
+        .update("nova", |w| w.session_id = Some("sess-7".into()));
+    let old = std::env::var("HOME").ok();
+    // SAFETY: only the tests that hold `HOME_LOCK` change HOME.
+    unsafe { std::env::set_var("HOME", home.path()) };
+    let r = get(&c.base, "/api/workers/nova/transcript", &[AUTH]).await;
+    // SAFETY: see above.
+    unsafe {
+        match old {
+            Some(o) => std::env::set_var("HOME", o),
+            None => std::env::remove_var("HOME"),
+        }
+    }
+    assert_eq!(
+        r.json(),
+        json!({ "messages": [{ "role": "user", "text": "hello" }, { "role": "assistant", "text": "hi there" }] })
+    );
+}
+
+/// C8: send-preview to an unknown host is 404.
+#[tokio::test]
+async fn get_api_workers_id_send_preview_to_an_unknown_host_is_404() {
+    let c = setup().await;
+    let a = api_start(&c).await;
+    let r = get(&a.base, "/api/workers/nova/send-preview?to=nope", &[AUTH]).await;
+    assert_eq!(
+        (r.status, r.json()),
+        (404, json!({ "error": "unknown host" }))
+    );
+}
+
+/// C9: interrupt, stop, restart (resume and fresh), open-editor and remove through the routes.
+#[tokio::test]
+async fn worker_actions_interrupt_stop_restart_open_editor_and_remove() {
+    let c = setup().await;
+    let act = |a: &str| format!("/api/workers/nova/{a}");
+    let ok = json!({ "ok": true });
+
+    let r = post(&c.base, &act("interrupt"), &[AUTH], json!({})).await;
+    assert_eq!((r.status, r.json()), (200, ok.clone()));
+    let key = c.tmux.of("sendKey").last().unwrap().args.clone();
+    assert_eq!(key, vec![json!("ac-nova"), json!("Escape")]);
+
+    let r = post(&c.base, &act("stop"), &[AUTH], json!({})).await;
+    assert_eq!((r.status, r.json()), (200, ok.clone()));
+    assert_eq!(c.reg.get("nova").unwrap().status, Status::Stopped);
+
+    c.reg.update("nova", |w| w.session_id = Some("s-9".into()));
+    let starts = c.tmux.of("newSession").len();
+    let r = post(&c.base, &act("restart"), &[AUTH], json!({})).await;
+    assert_eq!((r.status, r.json()), (200, ok.clone()));
+    let cmd = c.tmux.of("newSession").last().unwrap().args[3].clone();
+    assert!(
+        cmd.as_array().unwrap().contains(&json!("--resume")),
+        "{cmd}"
+    );
+    let r = post(
+        &c.base,
+        &act("restart"),
+        &[AUTH],
+        json!({ "resume": false }),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let cmd = c.tmux.of("newSession").last().unwrap().args[3].clone();
+    assert!(
+        !cmd.as_array().unwrap().contains(&json!("--resume")),
+        "{cmd}"
+    );
+    assert_eq!(c.tmux.of("newSession").len(), starts + 2);
+    assert_eq!(c.reg.get("nova").unwrap().task, "Restarted");
+
+    let cwd = c.reg.get("nova").unwrap().cwd;
+    let r = post(&c.base, &act("open-editor"), &[AUTH], json!({})).await;
+    assert_eq!((r.status, r.json()), (200, ok.clone()));
+    let mut seen = false;
+    for _ in 0..50 {
+        if std::fs::read_to_string(code_log()).is_ok_and(|t| t.lines().any(|l| l == cwd)) {
+            seen = true;
+            break;
+        }
+        ms(50).await;
+    }
+    assert!(seen, "the editor did not start in {cwd}");
+
+    let r = post(&c.base, &act("remove"), &[AUTH], json!({})).await;
+    assert_eq!((r.status, r.json()), (200, ok.clone()));
+    assert!(c.reg.get("nova").is_none());
+    let r = post(&c.base, &act("stop"), &[AUTH], json!({})).await;
+    assert_eq!(
+        (r.status, r.json()),
+        (404, json!({ "error": "unknown worker" }))
+    );
+}
+
+/// C10: each state event type reaches the state socket with its fields.
+#[tokio::test]
+async fn ws_state_carries_every_event_type() {
+    let c = setup().await;
+    c.reg
+        .spawn(SpawnInput::new("Vega", c.repo()))
+        .await
+        .unwrap();
+    let mut ws = ws_connect(c.server.port(), &format!("/ws/state?token={TOKEN}")).await;
+    ms(50).await;
+    c.reg.set_status("nova", Status::Done, None);
+    c.reg.connect("nova", "vega", ac_core::types::By::You);
+    c.reg.add_need(NewNeed {
+        id: "nova".into(),
+        kind: NeedKind::Waiting,
+        text: "w".into(),
+    });
+    c.reg.pulse("nova", "vega");
+    c.reg.activity("an activity line");
+    c.reg.tool_start("vega");
+    post(
+        &c.base,
+        "/api/send",
+        &[AUTH],
+        json!({ "targets": ["vega"], "text": "later" }),
+    )
+    .await;
+    c.reg.steps("nova", |t| {
+        ac_core::steps::apply_prompt(t, &json!("do it"), 1.0)
+    });
+    c.reg.remove("vega", None).await.unwrap();
+    let got = read_json(&mut ws, 400).await;
+    let _ = ws.close(None).await;
+    let first = |t: &str| {
+        got.iter()
+            .find(|e| e["t"] == t)
+            .unwrap_or_else(|| panic!("no {t} event in {got:?}"))
+            .clone()
+    };
+    assert_eq!(got[0]["t"], "snapshot");
+    assert_eq!(first("worker")["worker"]["status"], "done");
+    assert!(
+        first("links")["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["a"] == "nova" && l["b"] == "vega")
+    );
+    assert!(first("links")["cut"].is_array());
+    assert_eq!(first("needs")["needs"][0]["kind"], "waiting");
+    assert_eq!(
+        first("pulse"),
+        json!({ "t": "pulse", "from": "nova", "to": "vega" })
+    );
+    assert!(
+        got.iter()
+            .any(|e| e["t"] == "activity" && e["item"]["text"] == "an activity line"),
+        "{got:?}"
+    );
+    assert_eq!(
+        first("queued"),
+        json!({ "t": "queued", "id": "vega", "count": 1 })
+    );
+    assert_eq!(first("steps")["id"], "nova");
+    assert_eq!(first("steps")["track"]["steps"][0]["text"], "do it");
+    assert_eq!(first("removed"), json!({ "t": "removed", "id": "vega" }));
+}
+
+/// C11: the terminal socket sends raw output, takes input bytes, and does not type the resize or
+/// typing frames. A late viewer gets the screen first.
+#[tokio::test]
+async fn ws_term_sends_output_takes_input_and_keeps_control_frames_out_of_the_terminal() {
+    let c = setup().await;
+    let path = format!("/ws/term/nova?token={TOKEN}");
+    let mut ws = ws_connect(c.server.port(), &path).await;
+    ms(200).await;
+    ws.send(WsMsg::Text("{\"resize\":[100,30]}".into()))
+        .await
+        .unwrap();
+    ws.send(WsMsg::Text("{\"typing\":1}".into())).await.unwrap();
+    ws.send(WsMsg::Binary(b"marker-42".to_vec())).await.unwrap();
+    let mut out = Vec::new();
+    let end = tokio::time::Instant::now() + Duration::from_secs(3);
+    while !String::from_utf8_lossy(&out).contains("marker-42") {
+        let left = end.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(left, ws.next()).await {
+            Ok(Some(Ok(WsMsg::Binary(b)))) => out.extend_from_slice(&b),
+            Ok(Some(Ok(_))) => {}
+            _ => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&out).into_owned();
+    assert!(
+        text.contains("marker-42"),
+        "the input did not come back: {text:?}"
+    );
+    assert!(
+        !text.contains("resize") && !text.contains("typing"),
+        "{text:?}"
+    );
+
+    let mut late = ws_connect(c.server.port(), &path).await;
+    let first = tokio::time::timeout(Duration::from_secs(3), late.next()).await;
+    match first {
+        Ok(Some(Ok(WsMsg::Text(t)))) => assert!(t.starts_with("\x1b[2J\x1b[H"), "{t:?}"),
+        other => panic!("the late viewer got {other:?}"),
+    }
+    let _ = late.close(None).await;
+    let _ = ws.close(None).await;
+}
+
+/// C15: the error status and JSON of the routes that the shared e2e test does not cover.
+#[tokio::test]
+async fn remaining_error_responses_match_0_7_0() {
+    let c = setup().await;
+    let repo = c.repo();
+    let cases: Vec<(&str, &str, Option<Value>, u16, Value)> = vec![
+        (
+            "GET",
+            "/api/nothing",
+            None,
+            404,
+            json!({ "error": "not found" }),
+        ),
+        (
+            "POST",
+            "/api/links",
+            Some(json!({ "a": "nova", "b": "nobody" })),
+            404,
+            json!({ "error": "unknown worker" }),
+        ),
+        (
+            "POST",
+            "/api/needs/nope",
+            Some(json!({ "decision": "allow" })),
+            404,
+            json!({ "ok": false }),
+        ),
+        (
+            "POST",
+            "/api/workers/nova/bogus",
+            Some(json!({})),
+            404,
+            json!({ "error": "unknown action" }),
+        ),
+        (
+            "POST",
+            "/api/workers",
+            Some(json!({ "name": "X", "repo": repo, "worktree": { "branch": 5 } })),
+            400,
+            json!({ "error": "worktree needs a branch name" }),
+        ),
+        (
+            "POST",
+            "/api/workers/nova/send",
+            Some(json!({ "to": "mac", "brief": 5 })),
+            400,
+            json!({ "error": "brief must be a string" }),
+        ),
+        (
+            "POST",
+            "/api/workers/nova/send",
+            Some(json!({ "to": "mac", "folder": 5 })),
+            400,
+            json!({ "error": "folder must be a string" }),
+        ),
+        (
+            "POST",
+            "/api/hosts/nope/connect",
+            Some(json!({})),
+            404,
+            json!({ "error": "unknown host" }),
+        ),
+        (
+            "POST",
+            "/api/reviewer/bogus",
+            Some(json!({})),
+            404,
+            json!({ "error": "not found" }),
+        ),
+        (
+            "POST",
+            "/api/external/1",
+            Some(json!({})),
+            404,
+            json!({ "error": "no such running session" }),
+        ),
+    ];
+    for (method, path, body, status, want) in cases {
+        let r = req(&c.base, method, path, &[AUTH], body.map(|b| b.to_string())).await;
+        assert_eq!((r.status, r.json()), (status, want), "{method} {path}");
+    }
 }

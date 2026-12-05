@@ -20,7 +20,7 @@ use ac_core::tmux::{Tmux, TmuxApi, TmuxRunner};
 use ac_core::types::Config;
 use ac_core::workers::{Registry, RegistryOpts};
 use ac_server::pty::{PtyHub, SinkMsg};
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::{Receiver, Sender, channel};
 
 fn init_env() {
     static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
@@ -44,14 +44,14 @@ fn registry(tmux: Arc<dyn TmuxApi>) -> Registry {
 
 /// The receiver of a sink: collects the text and notes a close.
 struct Collect {
-    rx: UnboundedReceiver<SinkMsg>,
+    rx: Receiver<SinkMsg>,
     buf: String,
     closed: bool,
 }
 
 impl Collect {
-    fn new() -> (Self, tokio::sync::mpsc::UnboundedSender<SinkMsg>) {
-        let (tx, rx) = unbounded_channel();
+    fn new() -> (Self, Sender<SinkMsg>) {
+        let (tx, rx) = channel(ac_server::pty::VIEWER_QUEUE);
         (
             Collect {
                 rx,
@@ -320,4 +320,50 @@ async fn uses_the_attach_function_of_the_worker_host() {
     hub.subscribe("w9", atx).await;
     assert!(hub.active("w9"));
     hub.close_all();
+}
+
+/// Review #7: a viewer that does not read is dropped when its queue is full. Its stream ends, so it
+/// connects again. The other viewer keeps its output and the attach keeps running.
+#[tokio::test]
+async fn a_viewer_with_a_full_queue_is_dropped_and_the_other_viewer_keeps_its_output() {
+    if !has_tmux() {
+        return;
+    }
+    let rt = RealTmux::new();
+    rt.session("ac-p5").await;
+    let hub = PtyHub::new(registry(rt.tmux.clone()));
+    let (mut a, atx) = Collect::new();
+    hub.subscribe("p5", atx).await;
+    let (stx, mut slow) = channel::<SinkMsg>(2);
+    hub.subscribe("p5", stx).await;
+    hub.input("p5", b"seq 1 20000; echo DONE-$((40+2))\r");
+    assert!(wait_collect(&mut a, |c| c.buf.contains("DONE-42")).await);
+    assert!(hub.active("p5"));
+    // The slow viewer got at most its queue, then the end of its stream.
+    let mut got = 0;
+    while let Ok(Some(_)) = tokio::time::timeout(Duration::from_secs(2), slow.recv()).await {
+        got += 1;
+    }
+    assert!(got <= 2, "the slow viewer got {got} messages");
+    assert!(
+        slow.recv().await.is_none(),
+        "the slow viewer stream is still open"
+    );
+    hub.close_all();
+}
+
+/// Review #7: when the only viewer is dropped for a full queue, the attach stops. The session runs on.
+#[tokio::test]
+async fn the_attach_stops_when_its_only_viewer_is_dropped_for_a_full_queue() {
+    if !has_tmux() {
+        return;
+    }
+    let rt = RealTmux::new();
+    rt.session("ac-p6").await;
+    let hub = PtyHub::new(registry(rt.tmux.clone()));
+    let (stx, _slow) = channel::<SinkMsg>(1);
+    hub.subscribe("p6", stx).await;
+    hub.input("p6", b"seq 1 20000\r");
+    assert!(wait_for(|| !hub.active("p6")).await);
+    assert!(rt.tmux.has("ac-p6").await.unwrap());
 }

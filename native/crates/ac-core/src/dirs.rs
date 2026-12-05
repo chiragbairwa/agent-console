@@ -25,8 +25,9 @@ pub struct Place {
 pub struct DirListing {
     pub path: String,
     pub parent: Option<String>,
-    pub dirs: Vec<DirEntry>,
+    // The JSON field order of `0.7.0`: `places` comes before `dirs` (review #18).
     pub places: Vec<Place>,
+    pub dirs: Vec<DirEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
