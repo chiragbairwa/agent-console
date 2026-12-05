@@ -19,6 +19,15 @@ use crate::routes::{ServerHandle, ServerOpts, start_server};
 
 /// How hooks and MCP call back into this program: the binary itself.
 pub fn self_command() -> Vec<String> {
+    // The mounted or extracted executable disappears when the AppImage exits.
+    #[cfg(target_os = "linux")]
+    if let Some(bundle) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from)
+        && bundle.is_absolute()
+        && bundle.is_file()
+    {
+        return vec![bundle.to_string_lossy().into_owned()];
+    }
+
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "agent-console".into());
