@@ -1,0 +1,96 @@
+{
+  "workers": [
+    {
+      "id": "advisor",
+      "name": "Advisor",
+      "role": "advisor",
+      "cwd": "/home/u/code",
+      "repo": "/home/u/code",
+      "agent": "claude",
+      "sessionId": "s-adv",
+      "lastSessions": { "claude": "s-adv", "codex": "cx-1" },
+      "status": "idle",
+      "task": "Ready",
+      "x": 800,
+      "y": 40
+    },
+    {
+      "id": "api-fix",
+      "name": "api-fix",
+      "role": "worker",
+      "cwd": "/home/u/code/worktrees/api-fix-x",
+      "repo": "/home/u/code/api",
+      "branch": "fix/x",
+      "worktree": "/home/u/code/worktrees/api-fix-x",
+      "agent": "codex",
+      "sessionId": "cx-2",
+      "options": { "model": "gpt-5" },
+      "status": "running",
+      "task": "Bash: npm test",
+      "x": 40,
+      "y": 1200,
+      "lastUserInputAt": 1764480000000,
+      "w": 900,
+      "h": 640.5
+    },
+    {
+      "id": "own-tab",
+      "name": "own-tab",
+      "role": "worker",
+      "cwd": "/home/u",
+      "repo": "/home/u",
+      "sessionId": "ext-1",
+      "status": "waiting",
+      "task": "",
+      "x": 1600,
+      "y": 40,
+      "kind": "linked",
+      "pid": 4242
+    },
+    {
+      "id": "sh-mac-mini",
+      "name": "Shell",
+      "role": "worker",
+      "cwd": "~",
+      "repo": "~",
+      "status": "idle",
+      "task": "Shell",
+      "x": 40,
+      "y": 40,
+      "kind": "shell",
+      "host": "mac-mini"
+    },
+    {
+      "id": "reviewer",
+      "name": "Reviewer",
+      "role": "reviewer",
+      "cwd": "/home/u/code",
+      "repo": "/home/u/code",
+      "agent": "codex",
+      "status": "stopped",
+      "task": "Stopped",
+      "x": 1600,
+      "y": 1200
+    }
+  ],
+  "links": [
+    { "a": "advisor", "b": "api-fix", "by": "advisor" },
+    { "a": "advisor", "b": "reviewer", "by": "you" }
+  ],
+  "cut": ["advisor|own-tab"],
+  "activity": [
+    { "at": 1764480000000, "text": "Started api-fix in api (worktree fix/x from main)." },
+    { "at": 1764480001000, "text": "Advisor → api-fix: run the tests" }
+  ],
+  "steps": {
+    "api-fix": {
+      "source": "todo",
+      "steps": [
+        { "key": "Read", "text": "Read the code", "active": "Reading", "status": "completed", "startedAt": 1, "endedAt": 2, "tools": [{ "at": 1, "tool": "Read", "detail": "a.ts", "end": 2 }] },
+        { "key": "Fix", "text": "Fix the bug", "note": "one line", "status": "in_progress", "startedAt": 2, "tools": [] },
+        { "key": "Ship", "text": "Ship it", "status": "pending", "tools": [] }
+      ],
+      "loose": [{ "at": 0, "tool": "Bash", "detail": "ls" }]
+    }
+  }
+}

@@ -167,9 +167,11 @@ impl Store {
             .unwrap_or_else(|| roots[0].clone());
         let get = |k: &str| file.get(k).filter(|v| !v.is_null());
         Config {
+            // A port out of range is the default, not a wrapped number (review #20).
             port: get("port")
-                .and_then(Value::as_u64)
-                .map_or(7878, |p| p as u16),
+                .and_then(Value::as_f64)
+                .and_then(port_number)
+                .unwrap_or(7878),
             guard_patterns: get("guardPatterns")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default(),
@@ -336,4 +338,39 @@ impl Store {
         write_atomic(&self.token_path(), &t, Some(0o600))?;
         Ok(t)
     }
+}
+
+/// A whole number from 0 to 65535 as a port.
+fn port_number(n: f64) -> Option<u16> {
+    (n.fract() == 0.0 && (0.0..=65535.0).contains(&n)).then_some(n as u16)
+}
+
+/// Read `AC_PORT` as JavaScript `Number` does (review #20): spaces around the number, a decimal or
+/// `0x` form and a whole-number float are accepted. An empty, bad or out-of-range value gives `None`.
+pub fn parse_port(raw: &str) -> Option<u16> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let n = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(h) => u32::from_str_radix(h, 16).ok()? as f64,
+        None => {
+            if !t
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
+            {
+                return None;
+            }
+            t.parse::<f64>().ok()?
+        }
+    };
+    port_number(n)
+}
+
+/// The port of all commands: `AC_PORT` when it is a valid port, else the config port.
+pub fn port_from_env(cfg_port: u16) -> u16 {
+    std::env::var("AC_PORT")
+        .ok()
+        .and_then(|p| parse_port(&p))
+        .unwrap_or(cfg_port)
 }

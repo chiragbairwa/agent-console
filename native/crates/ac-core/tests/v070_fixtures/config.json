@@ -1,0 +1,35 @@
+{
+  "roots": ["/home/u/code", "/home/u/work"],
+  "port": 7979,
+  "advisorCwd": "/home/u/code",
+  "guardPatterns": ["\\bnpm publish\\b", "(bad regex"],
+  "templates": [
+    { "name": "Fix", "prompt": "Fix the failing test.", "permissionMode": "acceptEdits" },
+    { "name": "Plan", "prompt": "Write a plan." }
+  ],
+  "hookTimeoutSec": 600.5,
+  "advisorDigestMin": 2.5,
+  "agents": { "codex": { "model": "gpt-5", "reasoning": "high" } },
+  "defaultWorkerAgent": "codex",
+  "advisorAgent": "claude",
+  "hosts": [
+    {
+      "id": "mac-mini",
+      "name": "Mac mini",
+      "group": "Office",
+      "labels": ["arm", "fast"],
+      "color": "#4a90d9",
+      "ssh": "me@mac-mini.local",
+      "port": 2222,
+      "identityFile": "~/.ssh/id_ed25519",
+      "jump": "bastion",
+      "roots": ["~/code"],
+      "tunnelPort": 17878,
+      "autoConnect": true,
+      "reconnect": true,
+      "warnSleep": false,
+      "notes": "Build box"
+    }
+  ],
+  "theme": "kept by the console"
+}

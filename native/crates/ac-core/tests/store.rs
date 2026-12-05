@@ -339,3 +339,112 @@ fn load_state_reads_a_null_position_as_0_and_keeps_the_rest() {
     assert_eq!(s.links.len(), 1);
     assert!(d.path().join("state.json").exists());
 }
+
+/// Review #20: `AC_PORT` reads as JavaScript `Number`, and a config port never wraps.
+#[test]
+fn parse_port_accepts_the_number_forms_of_javascript_and_checks_the_range() {
+    use ac_core::store::parse_port;
+    assert_eq!(parse_port("8080"), Some(8080));
+    assert_eq!(parse_port(" 8080 "), Some(8080));
+    assert_eq!(parse_port("8080.0"), Some(8080));
+    assert_eq!(parse_port("0x1F90"), Some(8080));
+    assert_eq!(parse_port("1e3"), Some(1000));
+    assert_eq!(parse_port(""), None);
+    assert_eq!(parse_port("80.5"), None);
+    assert_eq!(parse_port("70000"), None);
+    assert_eq!(parse_port("-1"), None);
+    assert_eq!(parse_port("abc"), None);
+    assert_eq!(parse_port("inf"), None);
+}
+
+#[test]
+fn load_config_does_not_wrap_a_port_out_of_range_review_20() {
+    let (d, store) = setup();
+    write(&d, "config.json", &json!({ "port": 70000 }));
+    assert_eq!(store.load_config().port, 7878);
+    write(&d, "config.json", &json!({ "port": 8080.0 }));
+    assert_eq!(store.load_config().port, 8080);
+}
+
+// ---------- B6: a raw 0.7.0 config.json and state.json upgrade with no data loss ----------
+
+const V070_CONFIG: &str = include_str!("v070_fixtures/config.json");
+const V070_STATE: &str = include_str!("v070_fixtures/state.json");
+
+/// Each number as an `f64`, so `40` and `40.0` compare equal (JavaScript has one number type).
+fn as_floats(v: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::Number(n) => json!(n.as_f64().unwrap()),
+        Value::Array(a) => Value::Array(a.iter().map(as_floats).collect()),
+        Value::Object(o) => {
+            Value::Object(o.iter().map(|(k, x)| (k.clone(), as_floats(x))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+#[test]
+fn a_v070_config_loads_with_every_key() {
+    let (d, store) = setup();
+    std::fs::write(d.path().join("config.json"), V070_CONFIG).unwrap();
+    let c = store.load_config();
+    assert_eq!(c.roots, ["/home/u/code", "/home/u/work"]);
+    assert_eq!(c.port, 7979);
+    assert_eq!(c.advisor_cwd, "/home/u/code");
+    assert_eq!(c.guard_patterns, ["\\bnpm publish\\b", "(bad regex"]);
+    assert_eq!(c.templates.len(), 2);
+    assert_eq!(
+        c.templates[0].permission_mode.as_deref(),
+        Some("acceptEdits")
+    );
+    assert_eq!(c.templates[1].permission_mode, None);
+    assert_eq!(c.hook_timeout_sec, 600.5);
+    assert_eq!(c.advisor_digest_min, 2.5);
+    assert_eq!(c.agents.as_ref().unwrap()["codex"]["reasoning"], "high");
+    assert_eq!(c.default_worker_agent.as_deref(), Some("codex"));
+    assert_eq!(c.advisor_agent.as_deref(), Some("claude"));
+    let h = &c.hosts.as_ref().unwrap()[0];
+    let raw: serde_json::Value = serde_json::from_str(V070_CONFIG).unwrap();
+    assert_eq!(
+        as_floats(&serde_json::to_value(h).unwrap()),
+        as_floats(&raw["hosts"][0])
+    );
+}
+
+#[test]
+fn saving_hosts_keeps_every_other_v070_config_key() {
+    let (d, store) = setup();
+    std::fs::write(d.path().join("config.json"), V070_CONFIG).unwrap();
+    let hosts = store.load_config().hosts.unwrap();
+    store.save_hosts(&hosts).unwrap();
+    let before: serde_json::Value = serde_json::from_str(V070_CONFIG).unwrap();
+    let after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(d.path().join("config.json")).unwrap())
+            .unwrap();
+    assert_eq!(as_floats(&after), as_floats(&before));
+}
+
+#[test]
+fn a_v070_state_loads_with_no_loss_and_saves_in_the_same_format() {
+    let (d, store) = setup();
+    std::fs::write(d.path().join("state.json"), V070_STATE).unwrap();
+    let s = store.load_state();
+    let names: Vec<String> = std::fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        !names.iter().any(|n| n.contains(".bad-")),
+        "the state was quarantined: {names:?}"
+    );
+    assert_eq!(s.workers.len(), 5);
+    assert_eq!((s.links.len(), s.cut.len(), s.activity.len()), (2, 1, 2));
+    assert_eq!(s.steps.as_ref().unwrap()["api-fix"].steps.len(), 3);
+    store.save_state(&s);
+    let before: serde_json::Value = serde_json::from_str(V070_STATE).unwrap();
+    let after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(d.path().join("state.json")).unwrap())
+            .unwrap();
+    assert_eq!(as_floats(&after), as_floats(&before));
+}

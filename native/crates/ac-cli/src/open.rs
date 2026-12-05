@@ -33,10 +33,7 @@ async fn up(base: &str, token: &str) -> bool {
 /// `agent-console open`. Returns the exit code.
 pub async fn open_app(args: &[String]) -> i32 {
     let store = Store::from_env();
-    let port: u16 = std::env::var("AC_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or_else(|| store.load_config().port);
+    let port = ac_core::store::port_from_env(store.load_config().port);
     let token = store.get_token();
     let base = format!("http://127.0.0.1:{port}");
     if !up(&base, &token).await {
