@@ -189,7 +189,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] K11. Select All, Clear Selection, Selection panel.
   - Status 2026-12-04: Clear Selection wired; no test of GUI behavior.
 - [~] K12. Restore on start: pan/zoom, selection and the open focus terminal.
-  - Status 2026-12-02: `restore.rs` is not wired into the app.
+  - Status 2026-12-05: camera, selection and focus restore after the first snapshot. Writes are debounced and flushed on quit. No recorded GUI test.
 - [ ] K13. Drop a file on a terminal: the path is typed (the file content is not read).
   - Status 2026-12-02: no file-drop handler in `ac-ui`.
 - [~] K14. Two clients on one box: the last client that fits the terminal sets the size.
