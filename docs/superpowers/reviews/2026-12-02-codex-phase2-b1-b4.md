@@ -13,18 +13,19 @@
 | 4 | important | Fixed: `666bf13` |
 | 5 | important | Fixed: `75bb291` |
 | 6 | important | Config saving and live pool replacement now share an order. A concurrent HTTP save test compares the last disk and pool profiles. SSH cleanup and reconnect run in the background. |
-| 7 | minor | Open |
+| 7 | minor | Fixed: `63c22b1` |
 | 8 | important | Fixed: atomic attach lookup and registration. Regression test covers a late capture on an invalidated attach. |
 | 9 | important | Fixed: `e48bf03` (Codex) |
 | 10 | important | Fixed. State sockets subscribe at the registry snapshot boundary and reconnect on lag. Worker events and pulses publish under the registry lock. Order and lag tests: `e068589`. |
 | 11 | important (likely) | Fixed and regression-tested: guard and question waiters register before publication. |
-| 12 | minor (intentional 405) | Open: decide with B5 |
-| 13 | minor | Open: with B5 |
-| 14 | minor | Open: with B5 |
+| 12 | minor | Fixed: `63c22b1` (GET and DELETE match the SDK) |
+| 13 | minor | Fixed: `63c22b1` |
+| 14 | minor | Fixed: `63c22b1` |
 | 15 | important | Fixed: `cf28ea3` (Codex) |
 | 16 | minor | Fixed: `c941ca9` |
 | 17 | important | Fixed: `ee0f66d` (Codex) |
-| 18 to 20 | minor | Open |
+| 18, 19 | minor | Fixed: `63c22b1` |
+| 20 | minor | Fixed: `8ad0d32` |
 | 21 | minor | Fixed: the test holds capture open before dropping the viewer. |
 
 ## The Codex report

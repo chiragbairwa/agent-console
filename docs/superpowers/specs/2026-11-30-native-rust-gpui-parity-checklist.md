@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks and the phase 1 handoff batch): **71 done, 70 partly done, 1 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks and phases 1 to 3 of the completion handoff): **87 done, 54 partly done, 1 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -23,37 +23,37 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 ## A. CLI and process model (`src/cli.ts`, `src/serve.ts`, `src/open.ts`, `src/appwindow.ts`) — phase 2
 
-- [~] A1. `agent-console` with no command starts the server and opens the app. Today it opens the desktop app, or the browser app window when no desktop app is installed.
-  - Status 2026-12-05: the desktop executable with no command starts the Rust service and shows the canvas. The installed command still needs packaging verification.
-- [~] A2. `agent-console serve` runs the server with no window.
-  - Status 2026-12-02: no test for `serve`.
+- [x] A1. `agent-console` with no command starts the server and opens the app. Today it opens the desktop app, or the browser app window when no desktop app is installed.
+  - Status 2026-12-05: the release executable with no command started the Rust service and showed the canvas on isolated Xvfb (`bench-linux.sh`). The deb carries the same file (`verify-linux-packages.sh`).
+- [x] A2. `agent-console serve` runs the server with no window.
+  - Status 2026-12-05: process test `serve_runs_the_server_and_opens_no_window_when_a_page_reconnects` (`3ffe417`).
 - [x] A3. `--no-open` starts the server and opens no window.
   - Status 2026-12-05: the desktop executable passed the shared `serve --no-open` e2e without a display.
-- [~] A4. `agent-console open` opens the app and starts the console first when it is not running. `open --browser` opens the browser app window.
-  - Status 2026-12-02: open flow and `--browser` untested (only `ui_command_*`).
+- [x] A4. `agent-console open` opens the app and starts the console first when it is not running. `open --browser` opens the browser app window.
+  - Status 2026-12-05: process test `open_starts_the_console_first_then_opens_the_desktop_app` covers `open` and `open --browser` with fake launchers (`3ffe417`).
 - [x] A5. Browser app window: Chrome, Edge, Chromium or Brave with `--app`. A normal tab when no Chromium browser exists. WSL uses Edge on the Windows side.
 - [x] A6. `agent-console install-launcher` adds "Agent Console" to the Linux app menu.
 - [x] A7. `agent-console doctor` checks: tmux version, config folder, `roots` and `advisorCwd` readable (macOS warning), port free or used by the running console.
 - [x] A8. `agent-console doctor --host <id>` checks one remote host.
 - [x] A9. `agent-console rotate-token` makes a new token.
 - [x] A10. `agent-console hook` and `agent-console mcp` stay as legacy commands. Sessions that started before HTTP hooks and HTTP MCP still use them.
-- [~] A11. `help`, `-h`, `--help` print the usage.
-  - Status 2026-12-02: help text untested.
+- [x] A11. `help`, `-h`, `--help` print the usage.
+  - Status 2026-12-05: process test of `help`, `-h`, `--help` and a bad command (`3ffe417`).
 - [x] A12. The process reads the `PATH` of the login shell (nvm, fnm, volta, asdf installs of `claude`).
 - [~] A13. One executable file for each OS.
   - Status 2026-12-02: needs a manual check on macOS and Windows.
 
 ## B. Config, state and files (`src/paths.ts`, `src/store.ts`, `src/dirs.ts`) — phase 2
 
-- [~] B1. `~/.config/agent-console/config.json`, all keys optional: `roots`, `port` (7878), `advisorCwd`, `guardPatterns`, `templates`, `hookTimeoutSec` (590), `advisorDigestMin` (5), `agents`, `defaultWorkerAgent`, `advisorAgent`, `hosts`.
-  - Status 2026-12-05: review #16 fixed (`c941ca9`). Review #20 (port parsing) is open.
+- [x] B1. `~/.config/agent-console/config.json`, all keys optional: `roots`, `port` (7878), `advisorCwd`, `guardPatterns`, `templates`, `hookTimeoutSec` (590), `advisorDigestMin` (5), `agents`, `defaultWorkerAgent`, `advisorAgent`, `hosts`.
+  - Status 2026-12-05: review #16 (`c941ca9`) and #20 (`8ad0d32`) fixed. The 0.7.0 fixture loads every key.
 - [x] B2. Default `roots` and `advisorCwd` = the Desktop folder: OneDrive Desktop or `%USERPROFILE%\Desktop` (Windows), `~/Desktop` (macOS), `XDG_DESKTOP_DIR` or `~/Desktop` (Linux), else home.
 - [x] B3. Token file `~/.config/agent-console/token`, mode 0600.
-- [~] B4. `state.json`: workers, positions, sizes, links, cut links, activity, steps. Writes are debounced. A flush runs on exit.
-  - Status 2026-12-02: 200 ms debounce and exit flush untested.
+- [x] B4. `state.json`: workers, positions, sizes, links, cut links, activity, steps. Writes are debounced. A flush runs on exit.
+  - Status 2026-12-05: `state_writes_are_debounced_200_ms_and_flush_writes_at_once` (`8ad0d32`).
 - [x] B5. Per-session folder `sessions/<id>/` with the hook settings and the MCP config. The app passes them with `--settings` and `--mcp-config`. The app never changes `~/.claude/settings.json`.
-- [~] B6. The file format of `config.json` and `state.json` stays the same. A `0.7.0` user upgrades with no data loss.
-  - Status 2026-12-05: no raw 0.7.0 upgrade fixture test. Review #16 fixed; #20 open.
+- [x] B6. The file format of `config.json` and `state.json` stays the same. A `0.7.0` user upgrades with no data loss.
+  - Status 2026-12-05: a raw 0.7.0 `config.json` and `state.json` fixture loads, saves hosts and saves the state with no loss (`8ad0d32`).
 
 ## C. HTTP and WebSocket contract (`src/server.ts`, `src/types.ts`) — phase 2
 
@@ -61,27 +61,27 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] C2. Auth by `x-ac-token` header, `token` query or `ac_token` cookie.
 - [x] C3. Host header check: `127.0.0.1:<port>`, `localhost:<port>` or a tunnel port. The server listens on `127.0.0.1` only.
 - [x] C4. `/manifest.webmanifest` and `/icon.svg` (PWA install).
-- [~] C5. `GET /api/health`, `/api/state`, `/api/dirs`, `/api/branches`, `/api/agents`, `/api/repos`, `/api/hosts`, `/api/external`, `/api/workers`.
-  - Status 2026-12-02: review #18 (field order) open; `GET /api/workers` untested.
-- [~] C6. `POST /api/hosts` (save list, `import`, `<id>/check`, `<id>/connect`, `<id>/disconnect`, `<id>/shell`).
-  - Status 2026-12-05: concurrent saves keep disk and live host profiles in order. Disconnect still needs a route test.
-- [~] C7. `POST /api/hook`, `/api/tool`, `/api/send`, `/api/links` (connect, `cut`), `/api/needs/<nid>`, `/api/advisor`, `/api/reviewer` (`remove`, `swap-roles`), `/api/external`.
-  - Status 2026-12-02: review #19 (send coercion) open.
-- [~] C8. `GET /api/workers/<id>/transcript`, `/docs`, `/send-preview`.
-  - Status 2026-12-02: review #18 (docs `truncated`, sort) open.
-- [~] C9. `POST /api/workers` (spawn) and `POST /api/workers/<id>/<action>`: `move`, `resize` (`reset`), `interrupt`, `stop`, `restart` (`resume`), `remove`, `send` (Send to Host: `to`, `brief`, `folder`), `open-editor`.
-  - Status 2026-12-02: no route test for interrupt, stop, restart, remove, open-editor.
-- [~] C10. `/ws/state`: first message `snapshot` (with `version`), then the events `worker`, `removed`, `links`, `needs`, `pulse`, `activity`, `queued`, `steps`, `host`.
-  - Status 2026-12-05: snapshot boundary tested and lag closes the stream for reconnect. The full event matrix still needs coverage.
-- [~] C11. `/ws/term/<id>`: raw bytes out; input bytes, `{"resize":[c,r]}` and `{"typing":1}` in.
-  - Status 2026-12-05: PTY attach and late viewer regressions fixed and tested. Output queue limit (#7) remains open.
+- [x] C5. `GET /api/health`, `/api/state`, `/api/dirs`, `/api/branches`, `/api/agents`, `/api/repos`, `/api/hosts`, `/api/external`, `/api/workers`.
+  - Status 2026-12-05: review #18 fixed. `GET /api/workers` routes tested (`63c22b1`).
+- [x] C6. `POST /api/hosts` (save list, `import`, `<id>/check`, `<id>/connect`, `<id>/disconnect`, `<id>/shell`).
+  - Status 2026-12-05: disconnect route tested with its state reply (`63c22b1`).
+- [x] C7. `POST /api/hook`, `/api/tool`, `/api/send`, `/api/links` (connect, `cut`), `/api/needs/<nid>`, `/api/advisor`, `/api/reviewer` (`remove`, `swap-roles`), `/api/external`.
+  - Status 2026-12-05: review #19 fixed and tested (`63c22b1`).
+- [x] C8. `GET /api/workers/<id>/transcript`, `/docs`, `/send-preview`.
+  - Status 2026-12-05: transcript, send-preview and docs field order tested; review #18 fixed (`63c22b1`).
+- [x] C9. `POST /api/workers` (spawn) and `POST /api/workers/<id>/<action>`: `move`, `resize` (`reset`), `interrupt`, `stop`, `restart` (`resume`), `remove`, `send` (Send to Host: `to`, `brief`, `folder`), `open-editor`.
+  - Status 2026-12-05: route test covers interrupt, stop, restart with and without resume, open-editor and remove (`63c22b1`).
+- [x] C10. `/ws/state`: first message `snapshot` (with `version`), then the events `worker`, `removed`, `links`, `needs`, `pulse`, `activity`, `queued`, `steps`, `host`.
+  - Status 2026-12-05: `ws_state_carries_every_event_type` covers all ten event types; the host event has its own test (`63c22b1`).
+- [x] C11. `/ws/term/<id>`: raw bytes out; input bytes, `{"resize":[c,r]}` and `{"typing":1}` in.
+  - Status 2026-12-05: output, input, control frames and the late-viewer screen tested. Review #7 fixed: bounded viewer queue (`63c22b1`).
 - [x] C12. `/hook/<Event>` for Claude HTTP hooks. `PreToolUse` waits with no time limit.
   - Status 2026-12-05: waiter registration fixed and tested. Fractional timeout (#16) fixed and tested (`c941ca9`).
-- [~] C13. `/mcp`: MCP over streamable HTTP, header `x-ac-id`.
-  - Status 2026-12-02: review #12, #13, #14 open.
+- [x] C13. `/mcp`: MCP over streamable HTTP, header `x-ac-id`.
+  - Status 2026-12-05: review #12, #13 and #14 fixed and tested through the HTTP entry point (`63c22b1`).
 - [x] C14. `/view/<hex>/<id>/<path>`: file viewer content on a separate sandbox origin.
-- [~] C15. Error codes and error texts stay the same (the web UI and the tests read them).
-  - Status 2026-12-05: shared e2e asserts exact status and JSON for seven API errors against both binaries. The remaining error responses need comparison.
+- [x] C15. Error codes and error texts stay the same (the web UI and the tests read them).
+  - Status 2026-12-05: the shared e2e test checks seven errors on both binaries. `remaining_error_responses_match_0_7_0` checks ten more (`63c22b1`).
 - [x] C16. One contract test suite runs against the Bun server and the Rust server.
   - Status 2026-12-05: Bun and Rust builds each pass `tests/e2e.test.ts` (21 assertions) and both live-client tests.
 
