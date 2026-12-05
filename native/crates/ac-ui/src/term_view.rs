@@ -308,6 +308,27 @@ pub fn row_runs(
     (text, runs)
 }
 
+/// Quote native file paths as shell words. Control characters could end a paste.
+pub fn dropped_paths(paths: &[std::path::PathBuf]) -> Option<String> {
+    let paths = paths
+        .iter()
+        .filter_map(|p| p.to_str())
+        .filter(|p| !p.is_empty() && !p.bytes().any(|b| b.is_ascii_control()));
+    let mut text = String::new();
+    for path in paths {
+        if path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_/.~@%+=:,-".contains(&b))
+        {
+            text.push_str(path);
+        } else {
+            text.push_str(&ac_core::shq::shq(path));
+        }
+        text.push(' ');
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 impl Render for TermView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::debug_render("term");
@@ -344,6 +365,11 @@ impl Render for TermView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_scroll(cx.listener(Self::on_scroll))
+            .on_drop(cx.listener(|this, files: &gpui::ExternalPaths, _, cx| {
+                if let Some(text) = dropped_paths(files.paths()) {
+                    this.paste(&text, cx);
+                }
+            }))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.focus.focus(window, cx)),

@@ -185,6 +185,12 @@ enum OpenDialog {
     Seat(Entity<SeatPicker>),
 }
 
+#[derive(serde::Deserialize, PartialEq, Eq)]
+struct TranscriptMessage {
+    role: String,
+    text: String,
+}
+
 pub struct ConsoleApp {
     pub console: Console,
     cam: Camera,
@@ -195,6 +201,8 @@ pub struct ConsoleApp {
     tile_refresh: Option<(Instant, gpui::Task<()>)>,
     focus_retry: Option<gpui::Task<()>>,
     streams_visible: bool,
+    linked_transcripts: HashMap<String, Vec<TranscriptMessage>>,
+    linked_poll: Option<gpui::Task<()>>,
     drag: Option<Drag>,
     /// Local box rects while a drag runs (the server confirms later).
     local: HashMap<String, Box2>,
@@ -285,6 +293,8 @@ impl ConsoleApp {
             tile_refresh: None,
             focus_retry: None,
             streams_visible: true,
+            linked_transcripts: HashMap::new(),
+            linked_poll: None,
             drag: None,
             local: HashMap::new(),
             sel: HashSet::new(),
@@ -400,6 +410,9 @@ impl ConsoleApp {
                         }
                         let ids: HashSet<String> = self.console.workers.keys().cloned().collect();
                         self.tiles.retain(|id, _| ids.contains(id));
+                        self.linked_transcripts.retain(|id, _| {
+                            self.console.workers.get(id).is_some_and(Worker::is_linked)
+                        });
                         self.sel.retain(|id| ids.contains(id));
                         self.flipped.retain(|id| ids.contains(id));
                         if let Some(f) = &self.focus {
@@ -423,6 +436,7 @@ impl ConsoleApp {
                                 .try_send(Command::UnsubscribeTerm { id: id.clone() });
                         }
                         self.tiles.remove(&id);
+                        self.linked_transcripts.remove(&id);
                         self.sel.remove(&id);
                         if self.focus.as_ref().is_some_and(|f| f.read(cx).id == id) {
                             self.focus = None;
@@ -683,7 +697,20 @@ impl ConsoleApp {
     // ---------- focus mode ----------
 
     pub fn open_focus(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.console.workers.contains_key(id) {
+        let Some(worker) = self.console.workers.get(id) else {
+            return;
+        };
+        if worker.is_linked() {
+            self.console.apply(ac_client::StateEvent::Activity {
+                item: ac_client::Activity {
+                    at: flow::now_ms(),
+                    text: format!(
+                        "{} is linked: use Move into Console to get a live terminal here.",
+                        worker.name
+                    ),
+                },
+            });
+            cx.notify();
             return;
         }
         if let Some(saved) = &mut self.pending_restore {
@@ -1262,6 +1289,7 @@ impl ConsoleApp {
             }
         } else {
             self.tile_refresh = None;
+            self.linked_poll = None;
             self.focus_retry = None;
             for id in self.vis.drain().into_iter().chain(self.focused_id(cx)) {
                 let _ = self.tx.try_send(Command::UnsubscribeTerm { id });
@@ -1337,6 +1365,73 @@ impl ConsoleApp {
                 rows: r,
             });
         }
+    }
+
+    fn poll_transcripts(&mut self, cx: &mut Context<Self>) {
+        let active = self.streams_visible
+            && self.focus.is_none()
+            && self.console.workers.values().any(Worker::is_linked);
+        if !active {
+            self.linked_poll = None;
+            return;
+        }
+        if self.linked_poll.is_some() {
+            return;
+        }
+
+        let tx = self.tx.clone();
+        self.linked_poll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(ids) = this.update(cx, |this, _| {
+                    this.console
+                        .workers
+                        .values()
+                        .filter(|w| w.is_linked())
+                        .map(|w| w.id.clone())
+                        .collect::<Vec<_>>()
+                }) else {
+                    break;
+                };
+                let requests = ids
+                    .into_iter()
+                    .filter_map(|id| {
+                        let (reply, response) = async_channel::bounded(1);
+                        tx.try_send(Command::Request {
+                            path: format!("/api/workers/{id}/transcript"),
+                            body: None,
+                            reply,
+                        })
+                        .ok()?;
+                        Some((id, response))
+                    })
+                    .collect::<Vec<_>>();
+                for (id, response) in requests {
+                    let Ok(Ok(mut transcript)) = response.recv().await else {
+                        continue;
+                    };
+                    let Ok(mut messages) = serde_json::from_value::<Vec<TranscriptMessage>>(
+                        transcript["messages"].take(),
+                    ) else {
+                        continue;
+                    };
+                    messages.drain(..messages.len().saturating_sub(6));
+                    for message in &mut messages {
+                        if let Some((end, _)) = message.text.char_indices().nth(400) {
+                            message.text.truncate(end);
+                        }
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        if this.console.workers.get(&id).is_some_and(Worker::is_linked)
+                            && this.linked_transcripts.get(&id) != Some(&messages)
+                        {
+                            this.linked_transcripts.insert(id, messages);
+                            cx.notify();
+                        }
+                    });
+                }
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+            }
+        }));
     }
 
     fn render_box(&self, w: &Worker, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1501,8 +1596,32 @@ impl ConsoleApp {
             }),
         );
         let body = if w.is_linked() {
+            let list = match self.linked_transcripts.get(&w.id) {
+                None => div().child("Loading the latest messages…"),
+                Some(messages) if messages.is_empty() => div().child("No messages yet."),
+                Some(messages) => div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(messages.iter().map(|message| {
+                        div()
+                            .text_color(if message.role == "user" {
+                                t.ink
+                            } else {
+                                t.muted
+                            })
+                            .child(if message.role == "user" {
+                                format!("› {}", message.text)
+                            } else {
+                                message.text.clone()
+                            })
+                    })),
+            };
             div()
+                .id("linked-transcript")
                 .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
                 .m(px(TILE_MARGIN * z))
                 .p(px(8. * z))
                 .rounded(px(6. * z))
@@ -1510,6 +1629,7 @@ impl ConsoleApp {
                 .text_size(px(12. * z))
                 .text_color(t.muted)
                 .child("Linked session: runs in its own terminal")
+                .child(list)
                 .into_any_element()
         } else if self.shows_flow(w) {
             let model =
@@ -2699,6 +2819,7 @@ impl Render for ConsoleApp {
         }
         self.schedule_canvas_save(cx);
         self.update_tiles(cx);
+        self.poll_transcripts(cx);
         if let Some(f) = &self.focus {
             let fit = self.focus_fit();
             if f.read(cx).fit() != fit {
