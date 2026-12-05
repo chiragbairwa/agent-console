@@ -25,7 +25,12 @@ let proc: Subprocess | null = null;
 
 const start = () => { proc = Bun.spawn([bin, 'serve', '--no-open'], { env, cwd: dir, stdout: 'ignore', stderr: 'inherit' }); };
 const token = () => readFileSync(join(dir, 'token'), 'utf8').trim();
-const get = (path: string) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'x-ac-token': token() } });
+const request = (path: string, body?: unknown) => fetch(`http://127.0.0.1:${port}${path}`, {
+  method: body === undefined ? 'GET' : 'POST',
+  headers: { 'x-ac-token': token(), 'content-type': 'application/json' },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+const get = (path: string) => request(path);
 
 async function until<T>(fn: () => Promise<T | undefined>, ms: number): Promise<T | undefined> {
   const end = Date.now() + ms;
@@ -54,6 +59,22 @@ describe.skipIf(!ready)('binary end to end', () => {
     start();
     expect(await advisorListed()).toBe(true);
     expect(await until(async () => existsSync(stubMarker) || undefined, 5_000)).toBe(true);
+
+    // These are compatibility strings that the UI displays verbatim.
+    const errors = [
+      ['/api/branches', undefined, 404, 'no such folder'],
+      ['/api/hosts/missing/check', undefined, 404, 'unknown host'],
+      ['/api/workers', {}, 400, 'name and an existing repo path are needed'],
+      ['/api/workers/missing/move', {}, 404, 'unknown worker'],
+      ['/api/workers/advisor/resize', { w: '120', h: 80 }, 400, 'w and h must be numbers'],
+      ['/api/workers/advisor/send', {}, 400, 'to must be a host id'],
+      ['/api/workers/advisor/send', { to: 'missing' }, 404, 'unknown host'],
+    ] as const;
+    for (const [path, body, status, error] of errors) {
+      const response = await request(path, body);
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual({ error });
+    }
 
     const hook = fetch(`http://127.0.0.1:${port}/api/hook`, {
       method: 'POST', headers: { 'x-ac-token': token() },

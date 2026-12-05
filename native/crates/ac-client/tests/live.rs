@@ -1,6 +1,7 @@
-//! Live tests against the Bun server. Run with:
-//! `AC_TEST_LIVE=1 cargo test -p ac-client -- --ignored`
-//! Each test starts `bun src/cli.ts serve --no-open` on a free port with a temp config dir.
+//! Live tests against either console server. Run the Bun baseline with:
+//! `bun run build` in the repo root, then `AC_TEST_LIVE=1 cargo test -p ac-client -- --ignored`.
+//! Set `AC_TEST_SERVER_BIN` to the absolute path of a built Rust CLI to use that binary.
+//! Each test uses a free port, temporary config and a private tmux socket.
 
 use std::process::{Child, Command as Proc, Stdio};
 use std::time::{Duration, Instant};
@@ -60,9 +61,12 @@ impl Server {
             bin.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        let child = Proc::new("bun")
-            .args(["src/cli.ts", "serve", "--no-open"])
-            .current_dir(repo_root())
+        let binary = std::env::var_os("AC_TEST_SERVER_BIN")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| repo_root().join("dist/agent-console"));
+        let child = Proc::new(&binary)
+            .args(["serve", "--no-open"])
+            .current_dir(dir)
             .env("HOME", dir)
             // With an empty HOME, zsh would start its new-user wizard in the PATH probe.
             .env("SHELL", "/bin/sh")
@@ -72,9 +76,8 @@ impl Server {
             // A private tmux server: the test never touches the real sessions.
             .env("AC_TMUX_SOCKET", socket(dir))
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
             .spawn()
-            .unwrap();
+            .unwrap_or_else(|e| panic!("could not start {}: {e}", binary.display()));
         let s = Server {
             child,
             dir: dir.to_path_buf(),
@@ -84,6 +87,11 @@ impl Server {
         while !s.dir.join("token").exists() && t.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(100));
         }
+        assert!(
+            s.dir.join("token").exists(),
+            "server did not create its token: {}",
+            binary.display()
+        );
         s
     }
     fn endpoint(&self) -> Endpoint {
