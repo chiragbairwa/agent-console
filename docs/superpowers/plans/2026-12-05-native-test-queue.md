@@ -2,7 +2,7 @@
 
 Add one row for each change that is written but not built or tested yet. The bulk gate runs on all rows together. See "Batch mode" in `2026-12-05-native-completion-handoff.md`.
 
-Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` (bulk gate failed; see Notes), `gui` (needs an on-screen check in phase 4).
+Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` (bulk gate failed; see Notes), `gui` (needs an on-screen check in phase 4), `hosted` (local checks passed and hosted output checks are pending).
 
 ## Queue
 
@@ -41,6 +41,8 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 28 | 6 | Q4 | Verify package checksums and create a single manifest for the staged release assets | `.github/workflows/native-release.yml` | Run the workflow's checksum step against the Linux deb, AppImage, and combined tarball | pass | `sha256sum --check --strict` validated all three staged files. |
 | 29 | 6 | Q6 | Verify the native package server with Python's standard library | `native/scripts/{verify-linux-packages.sh,verify-packaged-server.py}` | The packaged executable starts its fake advisor, serves the embedded web page, restarts with the same token, and finds the same tmux session | pass | The native workflow uses Cargo and the checked-in web bundle. The legacy release workflow has its own Bun and Electrobun build. |
 | 30 | 6 | A13 | Check the CLI entry point of the combined executable before packaging it | `.github/workflows/native-release.yml` | Run the workflow's headless `--help` check on Linux | pass | macOS and Windows runner results and manual desktop checks are pending. |
+| 31 | 6 | Q2 | Add the arm64 DMG and the two Darwin CLI archives | `.github/workflows/native-release.yml`, `native/scripts/package-macos.sh` | YAML and actionlint with ShellCheck, Bash syntax, iconset validation, bundle staging and x64 rejection with stubbed Apple tools, tar extraction and CLI help with a Linux binary | hosted | Real DMG and both Darwin archives are unverified. The app bundle uses ad hoc signing. Developer ID signing, notarization and Finder and Gatekeeper checks are pending. |
+| 32 | 6 | Q3 | Add an unsigned Windows x64 MSI and an extraction smoke test | `.github/workflows/native-release.yml`, `native/scripts/{agent-console.wxs,package-windows.ps1}` | PowerShell parser and missing-WiX preflight. Linux `wixl` produced an x64 fixture MSI with a Start menu shortcut. `msiextract` returned a byte-identical payload. | hosted | Windows WiX build and Windows Installer extraction are unverified. Install, app launch, uninstall and tmux and worker behavior are pending. |
 
 ## Bulk gate log
 
@@ -57,3 +59,4 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 2026-12-05 23:30 | 4 | 21 | pass | pass | 927 / 0 / 2 | not run (no `src/` or `tests/` change) | 1 min 58 s |
 | 2026-12-06 | 5 | 23–25 | pass | pass | 927 / 0 / 2 | not run (native-only changes) | Full locked workspace gate completed in an isolated process session. Two earlier attempts ended with SIGTERM before all suites ran. |
 | 2026-12-06 | 6 | 27–30 | — | — | — | — | Workflow passed actionlint. Linux release shell steps ran locally. The package verifier passed 13 checks and the final manifest verified all three files. |
+| 2026-12-06 | 6 | 31–32 | pass | pass | 927 / 0 / 2 | not run (no `src/` or `tests/` changes) | Local packaging checks passed. The macOS and Windows release jobs have yet to run. |

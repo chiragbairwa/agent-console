@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Agent Console Native" Language="1033" Version="$(var.Version)"
+    Manufacturer="Agent Console" UpgradeCode="C38CBED5-D255-4667-AC8B-A44B71E3296C">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Agent Console Native is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Agent Console Native">
+          <Component Id="Desktop" Guid="*" Win64="yes">
+            <File Id="DesktopExe" Name="agent-console-desktop.exe" Source="$(var.BinaryPath)" KeyPath="yes">
+              <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder"
+                Name="Agent Console Native" Advertise="yes" WorkingDirectory="INSTALLDIR" />
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="AgentConsole" Title="Agent Console Native" Level="1">
+      <ComponentRef Id="Desktop" />
+    </Feature>
+  </Product>
+</Wix>
