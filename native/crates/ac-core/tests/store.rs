@@ -36,7 +36,7 @@ fn load_config_returns_the_defaults_when_no_file_exists() {
     let (_d, store) = setup();
     let c = store.load_config();
     assert_eq!(c.port, 7878);
-    assert_eq!(c.hook_timeout_sec, 590);
+    assert_eq!(c.hook_timeout_sec, 590.0);
     assert_eq!(c.roots[0], desktop_dir()); // the Desktop: the same on every teammate's machine
     assert_eq!(c.advisor_cwd, c.roots[0]);
     assert!(c.guard_patterns.is_empty());
@@ -69,7 +69,18 @@ fn load_config_merges_a_partial_file_over_the_defaults() {
     let c = store.load_config();
     assert_eq!(c.port, 9000);
     assert_eq!(c.advisor_cwd, "/r");
-    assert_eq!(c.hook_timeout_sec, 590);
+    assert_eq!(c.hook_timeout_sec, 590.0);
+}
+
+#[test]
+fn load_config_keeps_a_fractional_hook_timeout_sec_review_16() {
+    let (d, store) = setup();
+    write(&d, "config.json", &json!({ "hookTimeoutSec": 2.5 }));
+    assert_eq!(store.load_config().hook_timeout_sec, 2.5);
+    write(&d, "config.json", &json!({ "hookTimeoutSec": 900 }));
+    assert_eq!(store.load_config().hook_timeout_sec, 900.0);
+    write(&d, "config.json", &json!({ "hookTimeoutSec": null }));
+    assert_eq!(store.load_config().hook_timeout_sec, 590.0);
 }
 
 #[test]

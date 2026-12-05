@@ -28,6 +28,12 @@ fn read_to() -> &'static Mutex<HashMap<String, (String, u64)>> {
     T.get_or_init(Default::default)
 }
 
+/// The guard wait in milliseconds, as `hookTimeoutSec * 1000` in `0.7.0`. A negative value waits 0 ms.
+pub fn hook_timeout_ms(sec: f64) -> u64 {
+    let ms = (sec * 1000.0).round();
+    if ms > 0.0 { ms as u64 } else { 0 }
+}
+
 fn now_ms() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -142,7 +148,7 @@ pub async fn handle_hook(reg: &Registry, cfg: &Config, body: HookBody) -> Value 
                         kind: NeedKind::Guard,
                         text: format!("Allow: {cmd}"),
                     },
-                    cfg.hook_timeout_sec.saturating_mul(1000),
+                    hook_timeout_ms(cfg.hook_timeout_sec),
                 );
                 reg.set_status(
                     id,

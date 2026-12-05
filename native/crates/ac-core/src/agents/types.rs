@@ -70,8 +70,8 @@ pub struct LaunchInput {
     pub bin: Vec<String>,
     /// The OTEL attributes that the console inherits.
     pub inherited_otel_attrs: Option<String>,
-    /// How long the console waits for a guard answer, in seconds.
-    pub hook_timeout_sec: Option<u64>,
+    /// How long the console waits for a guard answer, in seconds. Fractions are permitted.
+    pub hook_timeout_sec: Option<f64>,
     /// True when the session has a local transcript (resume). Default: a search in the Claude projects folder.
     pub has_transcript: Option<HasTranscript>,
 }

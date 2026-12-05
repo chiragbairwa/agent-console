@@ -748,6 +748,137 @@ async fn server_api_post_api_needs_nid_resolves_a_need() {
     assert_eq!(p.await.decision, NeedDecision::Deny);
 }
 
+/// E6: each need kind reaches the state through its own route and takes its own action.
+#[tokio::test]
+async fn needs_of_each_kind_come_from_hooks_and_tools_and_resolve_by_route() {
+    let c = setup().await;
+    c.add_lead().await;
+    c.reg
+        .spawn(SpawnInput::new("Vega", c.repo()))
+        .await
+        .unwrap();
+    let base = c.base.clone();
+    let guard = tokio::spawn(async move {
+        post(
+            &base,
+            "/api/hook",
+            &[AUTH],
+            json!({ "event": "PreToolUse", "id": "nova",
+                "payload": { "tool_name": "Bash", "tool_input": { "command": "git push" } } }),
+        )
+        .await
+        .json()
+    });
+    let base = c.base.clone();
+    let question = tokio::spawn(async move {
+        post(
+            &base,
+            "/api/tool",
+            &[AUTH],
+            json!({ "caller": "advisor", "tool": "ask_user", "args": { "question": "Which branch?" } }),
+        )
+        .await
+        .json()
+    });
+    let notice = |id: &str, message: &str| json!({ "event": "Notification", "id": id, "payload": { "message": message } });
+    post(
+        &c.base,
+        "/api/hook",
+        &[AUTH],
+        notice("advisor", "Claude needs your permission to use Bash"),
+    )
+    .await;
+    post(
+        &c.base,
+        "/api/hook",
+        &[AUTH],
+        notice("vega", "Claude is waiting for your input"),
+    )
+    .await;
+    ms(100).await;
+    let state = get(&c.base, "/api/state", &[AUTH]).await.json();
+    let needs = state["needs"].as_array().unwrap().clone();
+    let by_kind = |k: &str| {
+        needs
+            .iter()
+            .find(|n| n["kind"] == k)
+            .unwrap_or_else(|| panic!("no {k} need in {needs:?}"))
+            .clone()
+    };
+    let (g, q, p, w) = (
+        by_kind("guard"),
+        by_kind("question"),
+        by_kind("permission"),
+        by_kind("waiting"),
+    );
+    assert_eq!(
+        (g["id"].as_str(), g["text"].as_str()),
+        (Some("nova"), Some("Allow: git push"))
+    );
+    assert_eq!(
+        (q["id"].as_str(), q["text"].as_str()),
+        (Some("advisor"), Some("Which branch?"))
+    );
+    assert_eq!(p["id"], "advisor");
+    assert_eq!(w["id"], "vega");
+    assert_eq!(c.reg.get("advisor").unwrap().status, Status::NeedsYou);
+    assert_eq!(c.reg.get("vega").unwrap().status, Status::Waiting);
+
+    // Guard: Allow. Question: Answer with text.
+    let nid = |n: &Value| n["nid"].as_str().unwrap().to_string();
+    let r = post(
+        &c.base,
+        &format!("/api/needs/{}", nid(&g)),
+        &[AUTH],
+        json!({ "decision": "allow" }),
+    )
+    .await;
+    assert_eq!((r.status, r.json()), (200, json!({ "ok": true })));
+    assert_eq!(
+        guard.await.unwrap()["output"]["hookSpecificOutput"]["permissionDecision"],
+        "allow"
+    );
+    let r = post(
+        &c.base,
+        &format!("/api/needs/{}", nid(&q)),
+        &[AUTH],
+        json!({ "decision": "answer", "text": "main" }),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        question.await.unwrap(),
+        json!({ "ok": true, "result": "main" })
+    );
+
+    // Permission and waiting: Open is a client action. The session clears them when it moves on.
+    post(
+        &c.base,
+        "/api/hook",
+        &[AUTH],
+        json!({ "event": "PostToolUse", "id": "advisor",
+        "payload": { "tool_name": "Bash", "tool_input": { "command": "ls" } } }),
+    )
+    .await;
+    post(
+        &c.base,
+        "/api/hook",
+        &[AUTH],
+        json!({ "event": "Stop", "id": "vega", "payload": {} }),
+    )
+    .await;
+    assert!(c.reg.needs().is_empty(), "{:?}", c.reg.needs());
+    // A resolved need is gone: a second answer is 404.
+    let r = post(
+        &c.base,
+        &format!("/api/needs/{}", nid(&g)),
+        &[AUTH],
+        json!({ "decision": "deny" }),
+    )
+    .await;
+    assert_eq!((r.status, r.json()), (404, json!({ "ok": false })));
+}
+
 #[tokio::test]
 async fn server_api_ws_state_sends_a_snapshot_first_then_live_events() {
     let c = setup().await;

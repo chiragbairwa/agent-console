@@ -3,8 +3,8 @@
 //!
 //! Rulings:
 //! - Every test runs with a paused Tokio clock. A `Bun.sleep(n)` is a `tokio::time::sleep(n)`.
-//! - `hookTimeoutSec` is a whole number of seconds here. The tests that wait for the timeout use 1 s;
-//!   the paused clock makes them instant.
+//! - The tests that wait for the timeout use `hookTimeoutSec` 1 s; the paused clock makes them
+//!   instant. One test uses a fraction (review #16).
 //! - The transcript timestamp is a fixed ISO date (the test checks the steps, not the time).
 //! - The events of the registry come from `subscribe()` instead of `addEventListener`.
 
@@ -42,7 +42,7 @@ async fn setup() -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::new(dir.path());
     let mut cfg = store.load_config();
-    cfg.hook_timeout_sec = 1;
+    cfg.hook_timeout_sec = 1.0;
     let tmux = Arc::new(FakeTmux::new());
     let mut o = RegistryOpts::new(vec!["/b".into()], "u", "t").start_ok();
     o.inherited_otel_attrs = Some(String::new());
@@ -334,7 +334,7 @@ async fn handle_hook_session_end_stopped() {
 #[tokio::test(start_paused = true)]
 async fn handle_hook_guarded_pre_tool_use_waits_for_allow() {
     let mut c = setup().await;
-    c.cfg.hook_timeout_sec = 5;
+    c.cfg.hook_timeout_sec = 5.0;
     let c = Arc::new(c);
     let c2 = c.clone();
     let p = tokio::spawn(async move { c2.hook("PreToolUse", bash("git push origin main")).await });
@@ -355,7 +355,7 @@ async fn handle_hook_guarded_pre_tool_use_waits_for_allow() {
 #[tokio::test(start_paused = true)]
 async fn handle_hook_guarded_pre_tool_use_returns_deny_with_a_reason() {
     let mut c = setup().await;
-    c.cfg.hook_timeout_sec = 5;
+    c.cfg.hook_timeout_sec = 5.0;
     let c = Arc::new(c);
     let c2 = c.clone();
     let p = tokio::spawn(async move { c2.hook("PreToolUse", bash("git push")).await });
@@ -377,6 +377,32 @@ async fn handle_hook_guarded_pre_tool_use_with_no_answer_ask() {
         "ask"
     );
     assert!(c.reg.needs().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn handle_hook_a_fractional_hook_timeout_sec_waits_that_long_review_16() {
+    let mut c = setup().await;
+    c.cfg.hook_timeout_sec = 0.25;
+    let t0 = tokio::time::Instant::now();
+    let out = c.hook("PreToolUse", bash("git push")).await;
+    let waited = t0.elapsed();
+    assert!(
+        waited >= Duration::from_millis(250) && waited < Duration::from_secs(1),
+        "waited {waited:?}"
+    );
+    assert_eq!(
+        out["output"]["hookSpecificOutput"]["permissionDecision"],
+        "ask"
+    );
+    assert!(c.reg.needs().is_empty());
+}
+
+#[test]
+fn hook_timeout_ms_converts_seconds_with_fractions() {
+    use ac_server::hookserver::hook_timeout_ms;
+    assert_eq!(hook_timeout_ms(590.0), 590_000);
+    assert_eq!(hook_timeout_ms(0.25), 250);
+    assert_eq!(hook_timeout_ms(-1.0), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -476,7 +502,7 @@ async fn handle_hook_the_transcript_is_read_from_the_last_offset() {
 #[tokio::test(start_paused = true)]
 async fn handle_hook_guard_answer_deny_logs_the_activity() {
     let mut c = setup().await;
-    c.cfg.hook_timeout_sec = 5;
+    c.cfg.hook_timeout_sec = 5.0;
     let c = Arc::new(c);
     let c2 = c.clone();
     let p = tokio::spawn(async move { c2.hook("PreToolUse", bash("git push")).await });

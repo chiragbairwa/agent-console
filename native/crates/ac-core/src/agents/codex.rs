@@ -22,8 +22,10 @@ const DENY_JSON: &str = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","
 
 /// The time limit of the PreToolUse hook. It must be longer than the wait of the console.
 /// Else Codex stops the hook before the deny prints, and the tool runs.
-fn pre_tool_limit(hook_timeout_sec: Option<u64>) -> u64 {
-    600.max(hook_timeout_sec.unwrap_or(0) + 30)
+/// A fraction rounds up, as `Math.ceil` in `0.7.0`.
+fn pre_tool_limit(hook_timeout_sec: Option<f64>) -> u64 {
+    let want = (hook_timeout_sec.unwrap_or(0.0) + 30.0).ceil();
+    600.max(if want > 0.0 { want as u64 } else { 0 })
 }
 
 /// The PreToolUse hook. It prints the answer of the console.
