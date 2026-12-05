@@ -48,6 +48,9 @@ fn open_window(cx: &mut App, app: &Entity<ConsoleApp>) -> Option<WindowHandle<Co
                 // example on X11 with no compositor.
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(gpui::WindowDecorations::Client),
+                // Match agent-console.desktop and let GPUI request activation on Wayland.
+                #[cfg(target_os = "linux")]
+                app_id: Some("agent-console".into()),
                 ..Default::default()
             },
             move |window, cx| {
