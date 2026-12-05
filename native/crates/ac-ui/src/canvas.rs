@@ -259,6 +259,8 @@ pub struct ConsoleApp {
     pop: Option<Pop>,
     /// Boxes with new output that wait for the shared repaint, its timer and the last one (B6).
     tile_dirty: HashSet<String>,
+    /// Where a press on the title bar started; the window moves after a small move (client frame).
+    title_drag: Option<(f32, f32)>,
     tile_paint: Option<gpui::Task<()>>,
     last_tile_paint: Option<Instant>,
     /// The pulse dots that run now: sender, receiver, start time.
@@ -354,6 +356,7 @@ impl ConsoleApp {
             lanes: None,
             pop: None,
             tile_dirty: HashSet::new(),
+            title_drag: None,
             tile_paint: None,
             last_tile_paint: None,
             pulses: Vec::new(),
@@ -2644,6 +2647,7 @@ impl ConsoleApp {
         .when(self.focus.is_some() || self.sel.len() == 1, |row| {
             row.child(
                 self.button("toolbar-files", "Files", self.files.is_some())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(|this, _, window, cx| this.open_files(None, window, cx))),
             )
         })
@@ -2657,8 +2661,61 @@ impl ConsoleApp {
                 .border_color(t.line)
                 .cursor_pointer()
                 .child("Open in Browser")
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, _, cx| cx.open_url(&url)),
         )
+    }
+
+    /// The title bar when the app draws the window frame (GNOME on Wayland): the top bar, then
+    /// the window buttons. A press and a small move on the bar moves the window; a double press
+    /// maximizes it. The toolbar buttons stop the press, so they never move the window.
+    fn render_titlebar(
+        &self,
+        toolbar: impl IntoElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        if !crate::frame::app_draws_frame(window) {
+            return toolbar.into_any_element();
+        }
+        div()
+            .id("titlebar")
+            .flex()
+            .items_start()
+            // The same panel colour and bottom line as the toolbar, so the bar reaches the edge.
+            .bg(self.theme.panel)
+            .border_b_1()
+            .border_color(self.theme.line)
+            .child(div().flex_1().min_w_0().child(toolbar))
+            .child(crate::frame::window_buttons(window, &self.theme).pt(px(7.)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, _| {
+                    if e.click_count == 2 {
+                        this.title_drag = None;
+                        if window.window_controls().maximize {
+                            window.zoom_window();
+                        }
+                        return;
+                    }
+                    this.title_drag = Some((f32::from(e.position.x), f32::from(e.position.y)));
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| this.title_drag = None),
+            )
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, _| {
+                let now = (f32::from(e.position.x), f32::from(e.position.y));
+                if let Some(from) = this.title_drag
+                    && e.pressed_button == Some(MouseButton::Left)
+                    && crate::frame::drag_started(from, now)
+                {
+                    this.title_drag = None;
+                    window.start_window_move();
+                }
+            }))
+            .into_any_element()
     }
 
     /// A click in the top bar, the zoom control or on the version label.
@@ -2873,6 +2930,7 @@ impl Render for ConsoleApp {
         }
         let t = &self.theme;
         let top = self.render_top(cx);
+        let top = self.render_titlebar(top, window, cx);
         let root = div()
             .relative()
             .key_context("ConsoleApp")
@@ -2919,46 +2977,49 @@ impl Render for ConsoleApp {
         .absolute()
         .size_full();
         let cmdbar = self.render_cmd(cx);
-        root.child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(main)
-                        .child(measure),
-                )
-                .child(aside),
-        )
-        .child(cmdbar)
-        .children(self.dialog.as_ref().map(|d| {
-            let view = match d {
-                OpenDialog::Send(d) => d.clone().into_any_element(),
-                OpenDialog::Import(d) => d.clone().into_any_element(),
-                OpenDialog::Seat(d) => d.clone().into_any_element(),
-            };
-            div()
-                .id("dialog-overlay")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .occlude()
-                .child(view)
-        }))
-        .children(
-            self.hosts
-                .as_ref()
-                .filter(|h| h.read(cx).is_open())
-                .cloned(),
-        )
-        .children(self.add_worker.as_ref().and_then(|f| f.read(cx).dialog()))
+        let body = root
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(main)
+                            .child(measure),
+                    )
+                    .child(aside),
+            )
+            .child(cmdbar)
+            .children(self.dialog.as_ref().map(|d| {
+                let view = match d {
+                    OpenDialog::Send(d) => d.clone().into_any_element(),
+                    OpenDialog::Import(d) => d.clone().into_any_element(),
+                    OpenDialog::Seat(d) => d.clone().into_any_element(),
+                };
+                div()
+                    .id("dialog-overlay")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .occlude()
+                    .child(view)
+            }))
+            .children(
+                self.hosts
+                    .as_ref()
+                    .filter(|h| h.read(cx).is_open())
+                    .cloned(),
+            )
+            .children(self.add_worker.as_ref().and_then(|f| f.read(cx).dialog()));
+        let theme = self.theme;
+        crate::frame::decorate(body.into_any_element(), window, &theme)
     }
 }
 

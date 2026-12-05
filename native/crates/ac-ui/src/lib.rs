@@ -6,6 +6,7 @@ pub mod canvas;
 pub mod dialogs;
 pub mod files_view;
 pub mod flow;
+pub mod frame;
 pub mod hosts_ui;
 pub mod input;
 pub mod keys;
