@@ -1,18 +1,29 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Subprocess } from 'bun';
 
-const bin = new URL('../dist/agent-console', import.meta.url).pathname;
-const ready = existsSync(bin) && !!Bun.which('tmux') && !!Bun.which('claude');
+const override = process.env.AC_TEST_SERVER_BIN;
+const bin = override ?? new URL('../dist/agent-console', import.meta.url).pathname;
+const ready = !!override || (existsSync(bin) && !!Bun.which('tmux'));
 const dir = mkdtempSync(join(tmpdir(), 'ac-e2e-'));
-const socket = `ac-test-e2e-${Math.random().toString(36).slice(2, 6)}`;
+const socket = `ac-test-e2e-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
 const port = 17000 + Math.floor(Math.random() * 1000);
-const env = { ...process.env, AC_CONFIG_DIR: dir, AC_PORT: String(port), AC_TMUX_SOCKET: socket };
+const fakeBin = join(dir, 'bin');
+const stubMarker = join(dir, 'stub-ran');
+const env = {
+  ...process.env,
+  HOME: dir,
+  SHELL: '/bin/sh',
+  PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+  AC_CONFIG_DIR: dir,
+  AC_PORT: String(port),
+  AC_TMUX_SOCKET: socket,
+};
 let proc: Subprocess | null = null;
 
-const start = () => { proc = Bun.spawn([bin, 'serve', '--no-open'], { env, cwd: tmpdir(), stdout: 'ignore', stderr: 'ignore' }); };
+const start = () => { proc = Bun.spawn([bin, 'serve', '--no-open'], { env, cwd: dir, stdout: 'ignore', stderr: 'inherit' }); };
 const token = () => readFileSync(join(dir, 'token'), 'utf8').trim();
 const get = (path: string) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'x-ac-token': token() } });
 
@@ -28,13 +39,21 @@ const advisorListed = () => until(async () => {
 
 afterAll(async () => {
   proc?.kill();
-  await Bun.spawn(['tmux', '-L', socket, 'kill-server'], { stderr: 'ignore' }).exited;
+  await proc?.exited;
+  if (Bun.which('tmux')) {
+    await Bun.spawn(['tmux', '-L', socket, 'kill-server'], { stderr: 'ignore' }).exited;
+  }
+  rmSync(dir, { recursive: true, force: true });
 });
 
 describe.skipIf(!ready)('binary end to end', () => {
   test('starts, lists the advisor, gates a guarded hook, and survives a restart', async () => {
+    mkdirSync(fakeBin);
+    writeFileSync(join(fakeBin, 'claude'), '#!/bin/sh\ntouch "$AC_CONFIG_DIR/stub-ran"\nexec sleep 3600\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ roots: [dir], advisorCwd: dir, advisorDigestMin: 0 }));
     start();
     expect(await advisorListed()).toBe(true);
+    expect(await until(async () => existsSync(stubMarker) || undefined, 5_000)).toBe(true);
 
     const hook = fetch(`http://127.0.0.1:${port}/api/hook`, {
       method: 'POST', headers: { 'x-ac-token': token() },
