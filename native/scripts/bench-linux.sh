@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Measure the desktop executable on an isolated Xvfb display.
 # Usage: native/scripts/bench-linux.sh <desktop executable> [<evidence directory>]
-# Environment: XVFB (default Xvfb), WORKERS (default 5; the advisor makes 6 sessions),
+# Environment: XVFB (default Xvfb), REAL=1 (use the current display instead of Xvfb; the latency
+#   probe is skipped, because XTest keys could reach another window), WORKERS (default 5; the advisor makes 6 sessions),
 #   SETTLE (seconds before a measurement, default 15), SAMPLES (latency samples, default 20).
 #
 # The run uses a private config folder, a private tmux socket and a fake `claude` that writes
@@ -32,11 +33,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+real="${REAL:-}"
 display=""
-for n in $(seq 90 120); do
+[[ -n "$real" ]] && display="${DISPLAY:-}"
+for n in $( [[ -n "$real" ]] || seq 90 120); do
   if [[ ! -e "/tmp/.X11-unix/X$n" && ! -e "/tmp/.X$n-lock" ]]; then display=":$n"; break; fi
 done
-[[ -n "$display" ]] || { echo 'no free display number' >&2; exit 1; }
+[[ -n "$display" || -n "$real" ]] || { echo 'no free display number' >&2; exit 1; }
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
 
 mkdir -p "$work/bin" "$work/cfg" "$work/home" "$work/repos"
@@ -62,13 +65,16 @@ printf '{"x":0,"y":0,"width":1600,"height":1000}\n' >"$work/cfg/desktop-window.j
 printf '{"ac.canvas":"{\\"view\\":{\\"x\\":20,\\"y\\":20,\\"z\\":0.4},\\"sel\\":[],\\"focus\\":null}"}\n' >"$work/cfg/ui-state.json"
 
 export HOME="$work/home" AC_CONFIG_DIR="$work/cfg" AC_TMUX_SOCKET="$socket" AC_PORT="$port"
-export PATH="$work/bin:$PATH" SHELL=/bin/sh DISPLAY="$display"
-unset WAYLAND_DISPLAY AC_ID
-
-"$xvfb" "$display" -screen 0 1920x1200x24 -nolisten tcp -noreset >"$work/xvfb.log" 2>&1 &
-xvfb_pid=$!
-for _ in $(seq 50); do [[ -e "/tmp/.X11-unix/X${display#:}" ]] && break; sleep 0.1; done
-[[ -e "/tmp/.X11-unix/X${display#:}" ]] || { cat "$work/xvfb.log" >&2; exit 1; }
+export PATH="$work/bin:$PATH" SHELL=/bin/sh
+unset AC_ID
+if [[ -z "$real" ]]; then
+  export DISPLAY="$display"
+  unset WAYLAND_DISPLAY
+  "$xvfb" "$display" -screen 0 1920x1200x24 -nolisten tcp -noreset >"$work/xvfb.log" 2>&1 &
+  xvfb_pid=$!
+  for _ in $(seq 50); do [[ -e "/tmp/.X11-unix/X${display#:}" ]] && break; sleep 0.1; done
+  [[ -e "/tmp/.X11-unix/X${display#:}" ]] || { cat "$work/xvfb.log" >&2; exit 1; }
+fi
 
 api() {
   local path="$1" body="${2:-}"
@@ -99,7 +105,7 @@ stop_app() {
   app_pid=""
 }
 
-shot() { xwd -root -silent -display "$display" >"$evidence/$1.xwd"; }
+shot() { [[ -n "$real" ]] || xwd -root -silent -display "$display" >"$evidence/$1.xwd"; }
 
 family() { echo "$1" $(pgrep -P "$1" || true); }
 
@@ -112,7 +118,7 @@ measure() {
   "$here/measure.sh" $(family "$app_pid")
 }
 
-echo "display $display, port $port, tmux socket $socket, executable $bin"
+echo "display ${display:-none} (real=${real:-0}, wayland=${WAYLAND_DISPLAY:-none}), port $port, tmux socket $socket, executable $bin"
 echo "executable sha256 $(sha256sum "$bin" | cut -d' ' -f1)"
 start_app
 for i in $(seq "$workers"); do
@@ -136,6 +142,10 @@ rm -f "$AC_CONFIG_DIR/stream"
 
 stop_app
 echo "sessions after the app stopped: $(tmux -L "$socket" list-sessions -F x | wc -l)"
+if [[ -n "$real" ]]; then
+  echo "latency: skipped on a real display"
+  exit 0
+fi
 start_app --worker advisor
 sleep "$settle"
 shot focus-before
