@@ -684,6 +684,17 @@ impl AddWorker {
         self.chooser.clone()
     }
 
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        if let Some(chooser) = &self.chooser {
+            chooser.update(cx, |c, cx| {
+                c.theme = theme;
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
     /// The host of the new worker: "local" or a host id.
     pub fn host(&self) -> &str {
         &self.host
@@ -780,6 +791,9 @@ impl AddWorker {
             None,
             cx,
             move |this: &mut Self, r, cx| {
+                if this.host != host {
+                    return;
+                }
                 match r {
                     Ok(v) => {
                         let (repos, tpls) = parse_repos(&v);
@@ -908,7 +922,7 @@ impl AddWorker {
             .find(|h| h.id == host)
             .map(|h| h.name.clone());
         let tx = self.tx.clone();
-        let c = cx.new(|cx| FolderChooser::new(tx, host, host_name, start, cx));
+        let c = cx.new(|cx| FolderChooser::new(tx, host, host_name, start, self.theme, cx));
         cx.subscribe(&c, |this, _, ev: &ChooserEvent, cx| {
             if let ChooserEvent::Picked(p) = ev {
                 let had_name = !this.name.read(cx).text().is_empty();
@@ -1387,11 +1401,12 @@ impl FolderChooser {
         host: String,
         host_name: Option<String>,
         start: Option<String>,
+        theme: Theme,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut me = Self {
             tx,
-            theme: theme::dark(),
+            theme,
             host,
             host_name,
             hidden: false,

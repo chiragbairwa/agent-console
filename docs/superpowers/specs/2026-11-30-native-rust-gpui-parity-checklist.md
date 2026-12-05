@@ -230,9 +230,9 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] M3. Hosts summary in the side panel.
   - Status 2026-12-02: `hosts_ui.rs` is not wired; no side-panel summary.
 - [~] M4. Add Worker: host, agent, model and options, repository list, Browse Folders…, new worktree branch, from branch, template, Start Worker.
-  - Status 2026-12-02: `add_worker.rs` is not wired into the app.
+  - Status 2026-12-05: wired in the side panel. Request bodies have unit tests. No recorded GUI test.
 - [~] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
-  - Status 2026-12-02: not wired; remote and hidden folders untested in the UI.
+  - Status 2026-12-05: folder chooser overlay wired. Path and listing logic have unit tests. No recorded GUI test.
 - [~] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
   - Status 2026-12-02: `ImportDialog` is not wired.
 - [ ] M7. Linked card: shows the latest messages from the transcript, polls the session status.

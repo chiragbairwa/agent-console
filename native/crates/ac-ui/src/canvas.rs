@@ -19,6 +19,7 @@ use gpui::{
     ScrollEvent, SharedString, Window, WindowAppearance, canvas, div, point, prelude::*, px,
 };
 
+use crate::add_worker::{AddWorker, AddWorkerEvent};
 use crate::camera::{Box2, Camera, Pt};
 use crate::input::{InputEvent, TextInput};
 use crate::links::{self, Curve, WireStyle};
@@ -203,6 +204,7 @@ pub struct ConsoleApp {
     cmd: Entity<TextInput>,
     /// The answer field of each question need, by need id.
     answers: HashMap<String, Entity<TextInput>>,
+    add_worker: Option<Entity<AddWorker>>,
     /// The open popup: a wire menu, a box menu or the reviewer picker.
     pop: Option<Pop>,
     /// The pulse dots that run now: sender, receiver, start time.
@@ -280,6 +282,7 @@ impl ConsoleApp {
             ep,
             cmd,
             answers: HashMap::new(),
+            add_worker: None,
             pop: None,
             pulses: Vec::new(),
             talking: HashMap::new(),
@@ -307,6 +310,26 @@ impl ConsoleApp {
         match ev {
             ClientEvent::State(e) => match self.console.apply(e) {
                 Changed::All => {
+                    if self.add_worker.is_none() {
+                        let form = cx.new(|cx| AddWorker::new(self.tx.clone(), cx));
+                        form.update(cx, |f, cx| f.set_theme(self.theme, cx));
+                        cx.observe(&form, |_, _, cx| cx.notify()).detach();
+                        cx.subscribe(&form, |this, _, ev: &AddWorkerEvent, cx| {
+                            if let AddWorkerEvent::Error(text) = ev {
+                                this.console.apply(ac_client::StateEvent::Activity {
+                                    item: ac_client::Activity {
+                                        at: crate::flow::now_ms(),
+                                        text: text.clone(),
+                                    },
+                                });
+                                cx.notify();
+                            }
+                        })
+                        .detach();
+                        self.add_worker = Some(form);
+                    } else if let Some(form) = &self.add_worker {
+                        form.update(cx, |f, cx| f.load_hosts(cx));
+                    }
                     // A snapshot follows a (re)connect: every terminal socket is new.
                     self.vis.reset();
                     for t in self.tiles.values() {
@@ -353,6 +376,12 @@ impl ConsoleApp {
                     cx.notify();
                 }
                 // Idle CPU rule 3: an event that changed nothing does not render again.
+                Changed::Other => {
+                    if let Some(form) = &self.add_worker {
+                        form.update(cx, |f, cx| f.sync_hosts(&self.console.hosts, cx));
+                    }
+                    cx.notify();
+                }
                 Changed::None => {}
                 _ => cx.notify(),
             },
@@ -694,7 +723,12 @@ impl ConsoleApp {
             cx.stop_propagation();
             return;
         }
-        if self.focus.is_some() || k.modifiers.control || k.modifiers.alt || k.modifiers.platform {
+        if (window.focused(cx).is_some() && !self.handle.is_focused(window))
+            || self.focus.is_some()
+            || k.modifiers.control
+            || k.modifiers.alt
+            || k.modifiers.platform
+        {
             return;
         }
         match k.key.as_str() {
@@ -1817,6 +1851,7 @@ impl ConsoleApp {
             .overflow_y_scroll()
             .child(needs_sec)
             .child(sel_sec)
+            .child(self.section("Add Worker").children(self.add_worker.clone()))
             .child(feed)
             .into_any_element()
     }
@@ -2041,6 +2076,9 @@ impl Render for ConsoleApp {
         if self.theme_dark != Some(dark) {
             self.theme_dark = Some(dark);
             self.theme = self.theme_mode.resolve(dark);
+            if let Some(form) = &self.add_worker {
+                form.update(cx, |f, cx| f.set_theme(self.theme, cx));
+            }
         }
         let (_, _, aw, ah) = self.area.get();
         self.viewport = if aw > 0. && ah > 0. {
@@ -2068,6 +2106,7 @@ impl Render for ConsoleApp {
         let t = &self.theme;
         let top = self.render_top(cx);
         let root = div()
+            .relative()
             .key_context("ConsoleApp")
             .track_focus(&self.handle)
             .on_key_down(cx.listener(Self::on_key))
@@ -2126,6 +2165,7 @@ impl Render for ConsoleApp {
                 .child(aside),
         )
         .child(cmdbar)
+        .children(self.add_worker.as_ref().and_then(|f| f.read(cx).dialog()))
     }
 }
 

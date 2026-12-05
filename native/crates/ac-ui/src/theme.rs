@@ -12,6 +12,7 @@ fn hex(v: u32) -> Hsla {
     .into()
 }
 
+#[derive(Clone, Copy)]
 pub struct Theme {
     pub bg: Hsla,
     pub panel: Hsla,
