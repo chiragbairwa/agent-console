@@ -127,11 +127,17 @@ impl TermView {
 
     /// Feed bytes from the server. Asks for a frame only when a row changed.
     pub fn feed(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
-        let cursor = self.grid.cursor();
-        self.grid.feed(bytes);
-        if self.grid.take_damage() != Damage::None || self.grid.cursor() != cursor {
+        if self.feed_quiet(bytes) {
             cx.notify();
         }
+    }
+
+    /// Feed bytes and ask for no frame. True when a row or the cursor changed. The canvas uses it
+    /// for the boxes and repaints them together (B6).
+    pub fn feed_quiet(&mut self, bytes: &[u8]) -> bool {
+        let cursor = self.grid.cursor();
+        self.grid.feed(bytes);
+        self.grid.take_damage() != Damage::None || self.grid.cursor() != cursor
     }
 
     /// Focus mode: resize the grid and the PTY when the size in cells changed.
@@ -386,6 +392,20 @@ fn mouse_button(b: gpui::MouseButton) -> Option<MouseButton> {
         gpui::MouseButton::Right => Some(MouseButton::Right),
         _ => None,
     }
+}
+
+/// The canvas repaints its boxes at most once in this time while sessions stream (B6). Each frame
+/// builds the whole window again, and a box with a small font gains nothing from more frames.
+pub const TILE_REPAINT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The wait before the next repaint of a box: `None` = repaint now.
+pub fn repaint_delay(
+    last: Option<std::time::Instant>,
+    now: std::time::Instant,
+    min: std::time::Duration,
+) -> Option<std::time::Duration> {
+    let since = now.saturating_duration_since(last?);
+    (since < min).then(|| min - since)
 }
 
 /// The line height of a terminal font size.

@@ -1,7 +1,9 @@
 //! K5: the wheel and clicks of the terminal view go to tmux as mouse reports.
 
 use ac_term::{MouseMods, TermGrid};
-use ac_ui::term_view::{cell_at, wheel_bytes};
+use std::time::{Duration, Instant};
+
+use ac_ui::term_view::{cell_at, repaint_delay, wheel_bytes};
 
 #[test]
 fn cell_at_maps_a_window_point_to_a_grid_cell() {
@@ -51,4 +53,29 @@ fn wheel_bytes_sends_one_report_for_each_step_when_tmux_asks_for_the_mouse() {
 fn wheel_bytes_is_none_without_mouse_mode_so_the_view_scrolls_itself() {
     let g = TermGrid::new(80, 24, 100);
     assert_eq!(wheel_bytes(&g, 3, 0, 0, MouseMods::default()), None);
+}
+
+// ---------- B6: a canvas box repaints at most once in 100 ms ----------
+
+#[test]
+fn repaint_delay_paints_at_once_when_the_last_paint_is_old_or_missing() {
+    let now = Instant::now();
+    let min = Duration::from_millis(100);
+    assert_eq!(repaint_delay(None, now, min), None);
+    assert_eq!(
+        repaint_delay(Some(now - Duration::from_millis(150)), now, min),
+        None
+    );
+    assert_eq!(repaint_delay(Some(now - min), now, min), None);
+}
+
+#[test]
+fn repaint_delay_waits_for_the_rest_of_the_interval() {
+    let now = Instant::now();
+    let min = Duration::from_millis(100);
+    assert_eq!(
+        repaint_delay(Some(now - Duration::from_millis(30)), now, min),
+        Some(Duration::from_millis(70))
+    );
+    assert_eq!(repaint_delay(Some(now), now, min), Some(min));
 }

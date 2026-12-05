@@ -257,6 +257,10 @@ pub struct ConsoleApp {
     lanes: Option<Vec<Lane>>,
     /// The open popup: a wire menu, a box menu or the reviewer picker.
     pop: Option<Pop>,
+    /// Boxes with new output that wait for the shared repaint, its timer and the last one (B6).
+    tile_dirty: HashSet<String>,
+    tile_paint: Option<gpui::Task<()>>,
+    last_tile_paint: Option<Instant>,
     /// The pulse dots that run now: sender, receiver, start time.
     pulses: Vec<(String, String, Instant)>,
     /// The wires in the talk style, by link key, with the time of the last pulse.
@@ -349,6 +353,9 @@ impl ConsoleApp {
                 .unwrap_or_default(),
             lanes: None,
             pop: None,
+            tile_dirty: HashSet::new(),
+            tile_paint: None,
+            last_tile_paint: None,
             pulses: Vec::new(),
             talking: HashMap::new(),
             anim_on: false,
@@ -494,8 +501,11 @@ impl ConsoleApp {
                     && f.read(cx).id == id
                 {
                     f.update(cx, |v, cx| v.feed(&bytes, cx));
-                } else if let Some(t) = self.tiles.get(&id) {
-                    t.update(cx, |v, cx| v.feed(&bytes, cx));
+                } else if let Some(t) = self.tiles.get(&id)
+                    && t.update(cx, |v, _| v.feed_quiet(&bytes))
+                {
+                    self.tile_dirty.insert(id);
+                    self.schedule_tile_paint(cx);
                 }
             }
             ClientEvent::TermClosed { id } => {
@@ -532,6 +542,32 @@ impl ConsoleApp {
                 cx.notify();
             }
         }
+    }
+
+    /// Repaint the boxes with new output together, at most once in `TILE_REPAINT` (B6).
+    fn schedule_tile_paint(&mut self, cx: &mut Context<Self>) {
+        if self.tile_paint.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        let wait = crate::term_view::repaint_delay(
+            self.last_tile_paint,
+            now,
+            crate::term_view::TILE_REPAINT,
+        )
+        .unwrap_or_default();
+        self.tile_paint = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                this.tile_paint = None;
+                this.last_tile_paint = Some(Instant::now());
+                for id in std::mem::take(&mut this.tile_dirty) {
+                    if let Some(t) = this.tiles.get(&id) {
+                        t.update(cx, |_, cx| cx.notify());
+                    }
+                }
+            });
+        }));
     }
 
     /// Repaint each 16 ms while a pulse dot runs or a wire is in the talk style.
