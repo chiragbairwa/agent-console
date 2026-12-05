@@ -3,8 +3,10 @@
 //! GPUI draws the whole view each frame. The view asks for a new frame only
 //! when the grid has damage, so a quiet terminal costs no frames.
 
+use std::rc::Rc;
+
 use ac_client::Command;
-use ac_term::{Cell, Damage, Rgb, TermGrid};
+use ac_term::{Cell, Damage, MouseAction, MouseButton, MouseMods, Rgb, TermGrid};
 use async_channel::Sender;
 use gpui::{
     Context, FocusHandle, Focusable, Font, Hsla, KeyDownEvent, Pixels, Rgba, StyledText, TextRun,
@@ -49,6 +51,8 @@ pub struct TermView {
     fit: Fit,
     /// The canvas zoom of a tile. 1 in focus mode.
     scale: f32,
+    /// The window position of the terminal element, measured at each paint (for mouse reports).
+    origin: Rc<std::cell::Cell<(f32, f32)>>,
 }
 
 impl TermView {
@@ -69,6 +73,7 @@ impl TermView {
             sent,
             fit: Fit::Window { top: 0., right: 0. },
             scale: 1.,
+            origin: Rc::new(std::cell::Cell::new((0., 0.))),
         }
     }
 
@@ -181,7 +186,87 @@ impl TermView {
         cx.notify();
     }
 
-    fn on_scroll(&mut self, e: &gpui::ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+    /// The grid cell under a window point.
+    fn cell_of(&self, p: gpui::Point<Pixels>, window: &Window) -> (u16, u16) {
+        cell_at(
+            f32::from(p.x),
+            f32::from(p.y),
+            self.origin.get(),
+            4. * self.scale,
+            cell_width(self.font_size, window) * self.scale,
+            line_height(self.font_size) * self.scale,
+            self.grid.cols(),
+            self.grid.rows(),
+        )
+    }
+
+    /// Send a mouse report when the app asked for the mouse (K5). True when it was sent.
+    fn report(
+        &mut self,
+        button: MouseButton,
+        action: MouseAction,
+        p: gpui::Point<Pixels>,
+        mods: &gpui::Modifiers,
+        window: &Window,
+    ) -> bool {
+        let (col, row) = self.cell_of(p, window);
+        let Some(bytes) = self
+            .grid
+            .mouse_report(button, action, col, row, mouse_mods(mods))
+        else {
+            return false;
+        };
+        let _ = self.tx.try_send(Command::Input {
+            id: self.id.clone(),
+            bytes,
+        });
+        true
+    }
+
+    /// Focus mode only: a tile on the canvas keeps clicks for the canvas. Shift keeps the click
+    /// local, as in xterm.js.
+    fn reports_clicks(&self, mods: &gpui::Modifiers) -> bool {
+        matches!(self.fit, Fit::Window { .. }) && !mods.shift
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        e: &gpui::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if e.button == gpui::MouseButton::Left {
+            self.focus.focus(window, cx);
+        }
+        if let Some(b) = mouse_button(e.button)
+            && self.reports_clicks(&e.modifiers)
+        {
+            self.report(b, MouseAction::Press, e.position, &e.modifiers, window);
+        }
+    }
+
+    fn on_mouse_up(&mut self, e: &gpui::MouseUpEvent, window: &mut Window, _: &mut Context<Self>) {
+        if let Some(b) = mouse_button(e.button)
+            && self.reports_clicks(&e.modifiers)
+        {
+            self.report(b, MouseAction::Release, e.position, &e.modifiers, window);
+        }
+    }
+
+    fn on_mouse_move(
+        &mut self,
+        e: &gpui::MouseMoveEvent,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        if let Some(b) = e.pressed_button.and_then(mouse_button)
+            && self.reports_clicks(&e.modifiers)
+        {
+            self.report(b, MouseAction::Motion, e.position, &e.modifiers, window);
+        }
+    }
+
+    fn on_scroll(&mut self, e: &gpui::ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Ctrl + wheel zooms the canvas: let the event go to the canvas.
         if e.modifiers.control {
             return;
@@ -192,6 +277,16 @@ impl TermView {
                 (f32::from(p.y) / (line_height(self.font_size) * self.scale)).round() as i32
             }
         };
+        // tmux runs with `mouse on`: the wheel goes to tmux, which scrolls its history (K5).
+        let (col, row) = self.cell_of(e.position, window);
+        if let Some(bytes) = wheel_bytes(&self.grid, lines, col, row, mouse_mods(&e.modifiers)) {
+            let _ = self.tx.try_send(Command::Input {
+                id: self.id.clone(),
+                bytes,
+            });
+            cx.stop_propagation();
+            return;
+        }
         if lines != 0 {
             self.grid.scroll(lines);
             cx.notify();
@@ -229,6 +324,67 @@ impl TermView {
             });
             cx.stop_propagation();
         }
+    }
+}
+
+/// The grid cell under a window point. `origin` is the window position of the terminal element,
+/// `pad` its padding, and `cell_w` and `line_h` the cell size on screen. The result stays in the grid.
+#[allow(clippy::too_many_arguments)]
+pub fn cell_at(
+    x: f32,
+    y: f32,
+    origin: (f32, f32),
+    pad: f32,
+    cell_w: f32,
+    line_h: f32,
+    cols: u16,
+    rows: u16,
+) -> (u16, u16) {
+    let index = |v: f32, size: f32, count: u16| {
+        let i = if size > 0. { (v / size).floor() } else { 0. };
+        i.clamp(0., f32::from(count.saturating_sub(1))) as u16
+    };
+    (
+        index(x - origin.0 - pad, cell_w, cols),
+        index(y - origin.1 - pad, line_h, rows),
+    )
+}
+
+/// The mouse reports for `lines` wheel steps (positive = up), or `None` when the app asked for no
+/// mouse reports. Then the view scrolls its own history.
+pub fn wheel_bytes(
+    grid: &TermGrid,
+    lines: i32,
+    col: u16,
+    row: u16,
+    mods: MouseMods,
+) -> Option<Vec<u8>> {
+    if lines == 0 {
+        return None;
+    }
+    let button = if lines > 0 {
+        MouseButton::WheelUp
+    } else {
+        MouseButton::WheelDown
+    };
+    let one = grid.mouse_report(button, MouseAction::Press, col, row, mods)?;
+    Some(one.repeat(lines.unsigned_abs() as usize))
+}
+
+fn mouse_mods(m: &gpui::Modifiers) -> MouseMods {
+    MouseMods {
+        shift: m.shift,
+        alt: m.alt,
+        ctrl: m.control,
+    }
+}
+
+fn mouse_button(b: gpui::MouseButton) -> Option<MouseButton> {
+    match b {
+        gpui::MouseButton::Left => Some(MouseButton::Left),
+        gpui::MouseButton::Middle => Some(MouseButton::Middle),
+        gpui::MouseButton::Right => Some(MouseButton::Right),
+        _ => None,
     }
 }
 
@@ -337,6 +493,7 @@ impl Render for TermView {
         let size = self.font_size * self.scale;
         let lh: Pixels = px(line_height(self.font_size) * self.scale);
         let (ccol, crow) = self.grid.cursor();
+        let origin = self.origin.clone();
         let rows = (0..self.grid.rows()).map(|r| {
             let cursor = (r == crow && self.grid.cursor_visible() && !self.grid.is_scrolled())
                 .then_some(ccol);
@@ -370,10 +527,13 @@ impl Render for TermView {
                     this.paste(&text, cx);
                 }
             }))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.focus.focus(window, cx)),
-            )
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(gpui::MouseButton::Middle, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(gpui::MouseButton::Right, cx.listener(Self::on_mouse_down))
+            .on_mouse_up(gpui::MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_up(gpui::MouseButton::Middle, cx.listener(Self::on_mouse_up))
+            .on_mouse_up(gpui::MouseButton::Right, cx.listener(Self::on_mouse_up))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
             .size_full()
             .overflow_hidden()
             .p(px(4. * self.scale))
@@ -381,6 +541,17 @@ impl Render for TermView {
             .font(base.clone())
             .text_size(px(size))
             .line_height(lh)
+            .relative()
+            .child(
+                gpui::canvas(
+                    move |b, _, _| origin.set((f32::from(b.origin.x), f32::from(b.origin.y))),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .children(rows)
     }
 }

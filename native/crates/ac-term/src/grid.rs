@@ -36,6 +36,32 @@ pub struct Cell {
     pub underline: bool,
 }
 
+/// A mouse button, or one step of the wheel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+    WheelUp,
+    WheelDown,
+}
+
+/// What the mouse did. `Motion` is a move while `button` is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseAction {
+    Press,
+    Release,
+    Motion,
+}
+
+/// The modifier keys held during a mouse event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MouseMods {
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+}
+
 /// The rows that changed since the last `take_damage` call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Damage {
@@ -228,6 +254,56 @@ impl TermGrid {
         self.term
             .mode()
             .contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)
+    }
+
+    /// The bytes that report a mouse event to the app, or `None` when the app asked for no
+    /// mouse reports. `col` and `row` are 0-based grid cells.
+    pub fn mouse_report(
+        &self,
+        button: MouseButton,
+        action: MouseAction,
+        col: u16,
+        row: u16,
+        mods: MouseMods,
+    ) -> Option<Vec<u8>> {
+        use alacritty_terminal::term::TermMode;
+        let mode = *self.term.mode();
+        if !mode.intersects(TermMode::MOUSE_MODE) {
+            return None;
+        }
+        if action == MouseAction::Motion
+            && !mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION)
+        {
+            return None;
+        }
+        let sgr = mode.contains(TermMode::SGR_MOUSE);
+        let mut code: u32 = match button {
+            MouseButton::Left => 0,
+            MouseButton::Middle => 1,
+            MouseButton::Right => 2,
+            MouseButton::WheelUp => 64,
+            MouseButton::WheelDown => 65,
+        };
+        // The classic form has no button in a release: it sends 3.
+        if action == MouseAction::Release && !sgr {
+            code = 3;
+        }
+        if action == MouseAction::Motion {
+            code += 32;
+        }
+        code += u32::from(mods.shift) * 4 + u32::from(mods.alt) * 8 + u32::from(mods.ctrl) * 16;
+        let (x, y) = (u32::from(col) + 1, u32::from(row) + 1);
+        if sgr {
+            let end = if action == MouseAction::Release {
+                'm'
+            } else {
+                'M'
+            };
+            return Some(format!("\x1b[<{code};{x};{y}{end}").into_bytes());
+        }
+        // Each value is one byte with an offset of 32, so a cell past 223 cannot be sent.
+        let byte = |v: u32| u8::try_from(v + 32).ok();
+        Some(vec![0x1b, b'[', b'M', byte(code)?, byte(x)?, byte(y)?])
     }
 
     fn row_hash(&self, row: u16) -> u64 {
