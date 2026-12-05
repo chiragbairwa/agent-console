@@ -147,10 +147,10 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## I. Advisor and reviewer seats (`src/advisor.ts`, `src/digest.ts`) — phase 2 core, phase 3 UI
 
 - [~] I1. Top bar "Advisor: <agent> ▾" switch with a confirm click.
-  - Status 2026-12-02: `dialogs.rs` is not wired into the app; no UI test.
+  - Status 2026-12-05: Advisor label and two-click seat switch wired. No recorded GUI test.
 - [x] I2. Each agent keeps its own conversation in the seat (`lastSessions`). Switch back resumes it.
 - [~] I3. Add Reviewer… (pick the agent), Remove Reviewer, Swap Roles (each seat resumes its own session).
-  - Status 2026-12-02: UI untested; B6.
+  - Status 2026-12-05: Reviewer seat picker wired from the advisor menu. No recorded GUI test.
 - [x] I4. Status digest every `advisorDigestMin` minutes: one line for each worker. Nothing is sent when nothing changed.
 - [x] I5. Removing the advisor keeps the user cuts of its worker links.
 
@@ -202,7 +202,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] L2. Leave with Shift+Esc or Back to Map. Plain Esc goes to the agent.
   - Status 2026-12-02: Shift+Esc untested.
 - [~] L3. Focus header: Files, Details, Interrupt, Open in VS Code, Send to Host…, Stop.
-  - Status 2026-12-05: Files is wired in the focus header and toolbar. Send to Host remains pending. No recorded GUI test.
+  - Status 2026-12-05: Files and Send to Host buttons wired in the focus header. No recorded GUI test.
 - [~] L4. Details panel: activity and data of the box (show or hide).
   - Status 2026-12-02: details panel untested.
 - [~] L5. Bracketed paste. Typing and paste send the typing signal.
@@ -234,7 +234,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
   - Status 2026-12-05: folder chooser overlay wired. Path and listing logic have unit tests. No recorded GUI test.
 - [~] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
-  - Status 2026-12-02: `ImportDialog` is not wired.
+  - Status 2026-12-05: Native Import Sessions dialog wired. No recorded GUI test.
 - [ ] M7. Linked card: shows the latest messages from the transcript, polls the session status.
   - Status 2026-12-02: only a static "Linked session" text; no messages or status poll.
 - [~] M8. Theme: Auto, Light, Dark.
@@ -257,7 +257,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-02: review #2 (spawn ids) open; restart on a host untested.
 - [x] N7. Shell box: login shell on the host, no agent, no links, no agent access.
 - [~] N8. Send to Host: preflight checks, git bundle of the branch, patch of tracked changes (UTF-8), brief, optional Extra folder by `rsync` 3.0+ (home and hidden home folders refused). A free new host branch (`name`, `name-host`, `-2` …). Step results in the dialog.
-  - Status 2026-12-02: the Send to Host dialog is not wired; the app uses the Bun server until B6.
+  - Status 2026-12-05: Native Send to Host dialog wired to preview and send routes. The app uses the Bun server until B6. No recorded GUI test.
 - [x] N9. Every remote argument is shell-quoted (`src/shq.ts`).
 - [x] N10. Token on the host in files with mode 600.
 
