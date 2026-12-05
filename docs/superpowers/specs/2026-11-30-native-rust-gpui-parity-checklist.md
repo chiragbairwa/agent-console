@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring and B5 contract checks): **66 done, 74 partly done, 2 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks and the phase 1 handoff batch): **71 done, 69 partly done, 2 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -46,14 +46,14 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## B. Config, state and files (`src/paths.ts`, `src/store.ts`, `src/dirs.ts`) — phase 2
 
 - [~] B1. `~/.config/agent-console/config.json`, all keys optional: `roots`, `port` (7878), `advisorCwd`, `guardPatterns`, `templates`, `hookTimeoutSec` (590), `advisorDigestMin` (5), `agents`, `defaultWorkerAgent`, `advisorAgent`, `hosts`.
-  - Status 2026-12-02: review #16 (fractional `hookTimeoutSec`), #20 (port parsing) open.
+  - Status 2026-12-05: review #16 fixed (`c941ca9`). Review #20 (port parsing) is open.
 - [x] B2. Default `roots` and `advisorCwd` = the Desktop folder: OneDrive Desktop or `%USERPROFILE%\Desktop` (Windows), `~/Desktop` (macOS), `XDG_DESKTOP_DIR` or `~/Desktop` (Linux), else home.
 - [x] B3. Token file `~/.config/agent-console/token`, mode 0600.
 - [~] B4. `state.json`: workers, positions, sizes, links, cut links, activity, steps. Writes are debounced. A flush runs on exit.
   - Status 2026-12-02: 200 ms debounce and exit flush untested.
 - [x] B5. Per-session folder `sessions/<id>/` with the hook settings and the MCP config. The app passes them with `--settings` and `--mcp-config`. The app never changes `~/.claude/settings.json`.
 - [~] B6. The file format of `config.json` and `state.json` stays the same. A `0.7.0` user upgrades with no data loss.
-  - Status 2026-12-02: no raw 0.7.0 upgrade fixture test; review #16, #20 open.
+  - Status 2026-12-05: no raw 0.7.0 upgrade fixture test. Review #16 fixed; #20 open.
 
 ## C. HTTP and WebSocket contract (`src/server.ts`, `src/types.ts`) — phase 2
 
@@ -75,8 +75,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: snapshot boundary tested and lag closes the stream for reconnect. The full event matrix still needs coverage.
 - [~] C11. `/ws/term/<id>`: raw bytes out; input bytes, `{"resize":[c,r]}` and `{"typing":1}` in.
   - Status 2026-12-05: PTY attach and late viewer regressions fixed and tested. Output queue limit (#7) remains open.
-- [~] C12. `/hook/<Event>` for Claude HTTP hooks. `PreToolUse` waits with no time limit.
-  - Status 2026-12-05: waiter registration fixed and tested. Fractional timeout (#16) remains open.
+- [x] C12. `/hook/<Event>` for Claude HTTP hooks. `PreToolUse` waits with no time limit.
+  - Status 2026-12-05: waiter registration fixed and tested. Fractional timeout (#16) fixed and tested (`c941ca9`).
 - [~] C13. `/mcp`: MCP over streamable HTTP, header `x-ac-id`.
   - Status 2026-12-02: review #12, #13, #14 open.
 - [x] C14. `/view/<hex>/<id>/<path>`: file viewer content on a separate sandbox origin.
@@ -93,8 +93,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] D4. Status values: `running`, `needs-you`, `waiting`, `done`, `idle`, `stopped`.
 - [x] D5. Spawn: name, repo, optional prompt, template, agent, agent options, host.
 - [x] D6. Worktree spawn: new branch from a base branch (local or remote branch list).
-- [~] D7. Stop, interrupt (Esc to the agent), remove, restart with resume, restart fresh, resume last session.
-  - Status 2026-12-02: restart fresh and resume-last success untested.
+- [x] D7. Stop, interrupt (Esc to the agent), remove, restart with resume, restart fresh, resume last session.
+  - Status 2026-12-05: Resume Last Session and Start Fresh tested on a stopped worker (`6fe4db6`).
 - [x] D8. Claude adapter: `--settings`, `--mcp-config`, permission mode from the template, resume by session id.
 - [x] D9. Codex adapter: model and reasoning options, bypass mode, trust for the folder, rules through `developer_instructions`, resume.
 - [x] D10. Fail-closed guard for Codex: no answer from the console = deny.
@@ -108,10 +108,10 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] E2. `SessionStart` uses a `curl` command hook (Claude skips HTTP hooks on that event).
 - [x] E3. Bash fail-safe: removed in v0.7.1. Do not port it. The HTTP PreToolUse hook is the only guard.
 - [x] E4. Default guard patterns: `git push`, `az pipelines … run`, `az pipelines runs … approv…`, `terraform apply`. Plus `guardPatterns` from config. A bad regex is skipped.
-- [~] E5. A guarded command waits for Allow or Deny. `hookTimeoutSec` sets the limit.
-  - Status 2026-12-05: waiter registers before publication. Fractional timeout (#16) remains open.
-- [~] E6. Need kinds: `guard` (Allow, Deny), `question` (Answer text), `permission` (Open the terminal), `waiting`.
-  - Status 2026-12-05: question and guard waiter registration tested. No recorded GUI check across all need kinds.
+- [x] E5. A guarded command waits for Allow or Deny. `hookTimeoutSec` sets the limit.
+  - Status 2026-12-05: waiter registers before publication. Fractional timeout (#16) fixed and tested (`c941ca9`).
+- [x] E6. Need kinds: `guard` (Allow, Deny), `question` (Answer text), `permission` (Open the terminal), `waiting`.
+  - Status 2026-12-05: one route test covers the four kinds (`c941ca9`). A short GUI check of the four need cards is in the phase 4 list.
 - [x] E7. Needs clear when the session moves on (for example, a new prompt or a tool end).
 - [x] E8. Tool start and tool end tracking, used by the message queue (H3).
 
@@ -129,8 +129,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 
 - [x] G1. Links between boxes, made by the advisor or by you. Cut links are kept in `cut`.
 - [x] G2. A message from a box to a box needs a link (except advisor to worker).
-- [~] G3. Pulse event on each message (the canvas animates the link).
-  - Status 2026-12-02: review #10 (event order, lag) open.
+- [x] G3. Pulse event on each message (the canvas animates the link).
+  - Status 2026-12-05: review #10 closed. Pulse publishes under the registry lock. Order and lag tests pass (`e068589`).
 - [x] G4. Messages are one line. Line breaks and control characters become spaces or are removed.
 - [x] G5. Reviewer answers arrive at the lead as `[from Reviewer] …`.
 
