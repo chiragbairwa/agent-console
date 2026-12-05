@@ -136,20 +136,21 @@ pub async fn handle_hook(reg: &Registry, cfg: &Config, body: HookBody) -> Value 
             checklist(now);
             reg.steps(id, |t| st::tool_start(t, tool, input, now));
             if !cmd.is_empty() && is_guarded(cmd, &cfg.guard_patterns) {
-                let need = reg.add_need(NewNeed {
-                    id: id.to_string(),
-                    kind: NeedKind::Guard,
-                    text: format!("Allow: {cmd}"),
-                });
+                let pending = reg.request_need(
+                    NewNeed {
+                        id: id.to_string(),
+                        kind: NeedKind::Guard,
+                        text: format!("Allow: {cmd}"),
+                    },
+                    cfg.hook_timeout_sec.saturating_mul(1000),
+                );
                 reg.set_status(
                     id,
                     Status::NeedsYou,
                     Some(&format!("Waiting for you: {}", clip(cmd, 80))),
                 );
                 reg.activity(&format!("{} asks: {}", w.name, clip(cmd, 120)));
-                let r = reg
-                    .wait_need(&need.nid, cfg.hook_timeout_sec.saturating_mul(1000))
-                    .await;
+                let r = pending.await;
                 reg.set_status(
                     id,
                     Status::Running,

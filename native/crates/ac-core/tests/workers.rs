@@ -2999,3 +2999,42 @@ async fn m5_a_local_new_session_env_has_path_a_tmux_server_from_an_older_start_k
         std::env::var("PATH").unwrap()
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_spawns_reserve_distinct_ids_before_starting() {
+    let context = Ctx::new();
+    let registry = context.reg();
+    let ready = Arc::new(tokio::sync::Barrier::new(2));
+    let mut input = spawn_in("Same Name", "/r/s");
+    input.before_start = Some(Arc::new(move |_| {
+        let ready = ready.clone();
+        Box::pin(async move {
+            ready.wait().await;
+            Ok(())
+        })
+    }));
+    let (first, second) = tokio::join!(registry.spawn(input.clone()), registry.spawn(input));
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_ne!(first.id, second.id);
+    assert_eq!(registry.workers().len(), 2);
+}
+
+#[tokio::test]
+async fn a_need_can_be_denied_before_the_wait_future_is_polled() {
+    let fixture = Ctx::new();
+    let reg = fixture.reg();
+    let mut events = reg.subscribe();
+    let pending = reg.request_need(
+        NewNeed {
+            id: "worker".into(),
+            kind: NeedKind::Guard,
+            text: "fixture".into(),
+        },
+        1_000,
+    );
+    let StateEvent::Needs { needs } = events.try_recv().unwrap() else {
+        panic!("expected the new need");
+    };
+    assert!(reg.resolve_need(&needs[0].nid, NeedDecision::Deny, None));
+    assert_eq!(pending.await.decision, NeedDecision::Deny);
+}

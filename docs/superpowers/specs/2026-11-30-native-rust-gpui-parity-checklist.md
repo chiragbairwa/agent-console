@@ -74,9 +74,9 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] C10. `/ws/state`: first message `snapshot` (with `version`), then the events `worker`, `removed`, `links`, `needs`, `pulse`, `activity`, `queued`, `steps`, `host`.
   - Status 2026-12-02: review #10 (lag, order) open; not all events tested.
 - [~] C11. `/ws/term/<id>`: raw bytes out; input bytes, `{"resize":[c,r]}` and `{"typing":1}` in.
-  - Status 2026-12-02: review #7, #8, #21 open.
+  - Status 2026-12-05: PTY attach and late viewer regressions fixed and tested. Output queue limit (#7) remains open.
 - [~] C12. `/hook/<Event>` for Claude HTTP hooks. `PreToolUse` waits with no time limit.
-  - Status 2026-12-02: review #11 (waiter race), #16 open.
+  - Status 2026-12-05: waiter registration fixed and tested. Fractional timeout (#16) remains open.
 - [~] C13. `/mcp`: MCP over streamable HTTP, header `x-ac-id`.
   - Status 2026-12-02: review #12, #13, #14 open.
 - [x] C14. `/view/<hex>/<id>/<path>`: file viewer content on a separate sandbox origin.
@@ -109,9 +109,9 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] E3. Bash fail-safe: removed in v0.7.1. Do not port it. The HTTP PreToolUse hook is the only guard.
 - [x] E4. Default guard patterns: `git push`, `az pipelines … run`, `az pipelines runs … approv…`, `terraform apply`. Plus `guardPatterns` from config. A bad regex is skipped.
 - [~] E5. A guarded command waits for Allow or Deny. `hookTimeoutSec` sets the limit.
-  - Status 2026-12-02: review #11 (waiter race), #16 (fractional timeout) open.
+  - Status 2026-12-05: waiter registers before publication. Fractional timeout (#16) remains open.
 - [~] E6. Need kinds: `guard` (Allow, Deny), `question` (Answer text), `permission` (Open the terminal), `waiting`.
-  - Status 2026-12-02: review #11 (waiter race) open.
+  - Status 2026-12-05: question and guard waiter registration tested. No recorded GUI check across all need kinds.
 - [x] E7. Needs clear when the session moves on (for example, a new prompt or a tool end).
 - [x] E8. Tool start and tool end tracking, used by the message queue (H3).
 

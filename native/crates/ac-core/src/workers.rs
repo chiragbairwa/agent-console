@@ -318,6 +318,7 @@ struct Inner {
     settle_timers: HashMap<String, JoinHandle<()>>,
     /// A tool is between PreToolUse and PostToolUse: a permission menu may be on screen.
     pending_tools: HashSet<String>,
+    reserved_ids: HashSet<String>,
     swap_settle_ms: Option<u64>,
 }
 
@@ -344,6 +345,18 @@ struct SwapGuard<'a>(&'a Registry);
 impl Drop for SwapGuard<'_> {
     fn drop(&mut self) {
         self.0.g().swapping = false;
+    }
+}
+
+/// Reserve an id through async preparation and rollback.
+struct ReservedId<'a> {
+    registry: &'a Registry,
+    id: String,
+}
+
+impl Drop for ReservedId<'_> {
+    fn drop(&mut self) {
+        self.registry.g().reserved_ids.remove(&self.id);
     }
 }
 
@@ -670,16 +683,19 @@ impl Registry {
             .cloned()
     }
 
-    fn taken_ids(&self) -> Vec<String> {
-        let mut v: Vec<String> = self
-            .g()
+    fn reserve_worker_id(&self, name: &str) -> ReservedId<'_> {
+        let mut g = self.g();
+        let taken = g
             .state
             .workers
             .iter()
             .map(|w| w.id.clone())
-            .collect();
-        v.extend(SEAT_IDS.iter().map(|s| s.to_string()));
-        v
+            .chain(g.reserved_ids.iter().cloned())
+            .chain(SEAT_IDS.map(str::to_string))
+            .collect::<Vec<_>>();
+        let id = unique_id(name, &taken);
+        g.reserved_ids.insert(id.clone());
+        ReservedId { registry: self, id }
     }
 
     pub fn needs(&self) -> Vec<Need> {
@@ -1037,7 +1053,8 @@ impl Registry {
     /// Open a plain login shell on a connected remote host. No agent runs in it.
     pub async fn open_shell(&self, host: &str) -> Result<Worker> {
         let link = self.remote_link(host, "claude")?;
-        let id = unique_id(&format!("shell-{host}"), &self.taken_ids());
+        let reservation = self.reserve_worker_id(&format!("shell-{host}"));
+        let id = reservation.id.clone();
         let cwd = link.home().await?;
         let (x, y) = self.next_slot();
         let w = Worker {
@@ -1098,10 +1115,10 @@ impl Registry {
             Some(h) => Some(self.remote_link(h, agent.as_deref().unwrap_or("claude"))?),
             None => None,
         };
-        let id = match role {
-            Role::Advisor | Role::Reviewer => role_str(role).to_string(),
-            Role::Worker => unique_id(&input.name, &self.taken_ids()),
-        };
+        let reservation = (role == Role::Worker).then(|| self.reserve_worker_id(&input.name));
+        let id = reservation
+            .as_ref()
+            .map_or_else(|| role_str(role).to_string(), |r| r.id.clone());
         // A seat replaces an older seat with the same id. It never replaces a worker.
         if let Some(held) = self.get(&id)
             && role != Role::Worker
@@ -2017,19 +2034,43 @@ impl Registry {
 
     // ---------- needs ----------
 
-    pub fn add_need(&self, n: NewNeed) -> Need {
-        let need = Need {
+    fn new_need(&self, n: NewNeed) -> Need {
+        Need {
             nid: uuid::Uuid::new_v4().to_string()[..8].to_string(),
             id: n.id,
             kind: n.kind,
             text: n.text,
             created_at: self.now(),
-        };
-        self.g().needs.push(need.clone());
+        }
+    }
+
+    pub fn add_need(&self, n: NewNeed) -> Need {
+        let need = self.new_need(n);
+        let mut state = self.g();
+        state.needs.push(need.clone());
         self.emit(StateEvent::Needs {
-            needs: self.needs(),
+            needs: state.needs.clone(),
         });
         need
+    }
+
+    /// Publish a need with its waiter installed. A decision may arrive immediately.
+    pub fn request_need(
+        &self,
+        n: NewNeed,
+        timeout_ms: u64,
+    ) -> impl Future<Output = NeedResult> + Send + 'static {
+        let need = self.new_need(n);
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut state = self.g();
+            state.waiters.insert(need.nid.clone(), tx);
+            state.needs.push(need.clone());
+            self.emit(StateEvent::Needs {
+                needs: state.needs.clone(),
+            });
+        }
+        self.need_result(need.nid, rx, timeout_ms)
     }
 
     pub fn resolve_need(&self, nid: &str, decision: NeedDecision, text: Option<&str>) -> bool {
@@ -2078,9 +2119,17 @@ impl Registry {
     ) -> impl Future<Output = NeedResult> + Send + 'static {
         let (tx, rx) = oneshot::channel();
         self.g().waiters.insert(nid.to_string(), tx);
+        self.need_result(nid.to_string(), rx, timeout_ms)
+    }
+
+    fn need_result(
+        &self,
+        nid: String,
+        rx: oneshot::Receiver<NeedResult>,
+        timeout_ms: u64,
+    ) -> impl Future<Output = NeedResult> + Send + 'static {
         let sleep = tokio::time::sleep(Duration::from_millis(timeout_ms));
         let me = self.clone();
-        let nid = nid.to_string();
         async move {
             tokio::select! {
                 r = rx => r.unwrap_or(NeedResult { decision: NeedDecision::Timeout, text: None }),
@@ -2158,9 +2207,10 @@ impl Registry {
         {
             return w.clone();
         }
+        let reservation = self.reserve_worker_id(&ext.name);
         let (x, y) = self.next_slot();
         let w = Worker {
-            id: unique_id(&ext.name, &self.taken_ids()),
+            id: reservation.id.clone(),
             name: ext.name.clone(),
             role: Role::Worker,
             cwd: ext.cwd.clone(),
@@ -2238,9 +2288,10 @@ impl Registry {
         let id = match known {
             Some(w) => w.id,
             None => {
+                let reservation = self.reserve_worker_id(&ext.name);
                 let (x, y) = self.next_slot();
                 let w = Worker {
-                    id: unique_id(&ext.name, &self.taken_ids()),
+                    id: reservation.id.clone(),
                     name: ext.name.clone(),
                     role: Role::Worker,
                     cwd: ext.cwd.clone(),

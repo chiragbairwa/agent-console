@@ -451,12 +451,16 @@ async fn run(
             ok("disconnected")
         }
         "ask_user" => {
-            let n = reg.add_need(NewNeed {
-                id: caller.id.clone(),
-                kind: NeedKind::Question,
-                text: str_or_empty(a.get("question")),
-            });
-            let r = reg.wait_need(&n.nid, ASK_USER_MS).await;
+            let r = reg
+                .request_need(
+                    NewNeed {
+                        id: caller.id.clone(),
+                        kind: NeedKind::Question,
+                        text: str_or_empty(a.get("question")),
+                    },
+                    ASK_USER_MS,
+                )
+                .await;
             ok(match r.decision {
                 NeedDecision::Answer => r.text.unwrap_or_default(),
                 NeedDecision::Timeout => "(no answer)".to_string(),

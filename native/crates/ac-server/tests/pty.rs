@@ -5,8 +5,7 @@
 //!   closed flag. `Bytes` and `Text` messages both add to the text.
 //! - The hub takes a `Registry`. The tests that use a real tmux skip when `tmux` is not installed
 //!   (as `describe.skipIf` in the TS test). They use a private socket, never the real one.
-//! - `unsubscribe` takes the sink id. The TS test "leaves while its snapshot loads" drops the
-//!   receiver of the late sink before the subscribe future runs. The hub then skips that sink.
+//! - `unsubscribe` takes the sink id. Tests hold the late viewer capture open to control the attach race.
 //! - The TS attach-function test gives the hub a closure. Here the `FakeTmux` attach is
 //!   `sleep 30`, and the test checks that an unknown worker id gets an attach and stays active.
 
@@ -15,8 +14,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use ac_core::fakes::FakeTmux;
+use ac_core::ssh::ExecResult;
 use ac_core::store::Store;
-use ac_core::tmux::{Tmux, TmuxApi};
+use ac_core::tmux::{Tmux, TmuxApi, TmuxRunner};
 use ac_core::types::Config;
 use ac_core::workers::{Registry, RegistryOpts};
 use ac_server::pty::{PtyHub, SinkMsg};
@@ -242,23 +242,74 @@ async fn i6_when_the_session_ends_viewers_are_closed_so_they_reconnect_and_the_e
     assert!(wait_for(|| !hub.active("p2")).await);
 }
 
+fn capture_fixture() -> (PtyHub, Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let resume = Arc::new(tokio::sync::Notify::new());
+    let runner: TmuxRunner = Arc::new({
+        let started = started.clone();
+        let resume = resume.clone();
+        move |args, _| {
+            let started = started.clone();
+            let resume = resume.clone();
+            Box::pin(async move {
+                assert_eq!(args[2], "capture-pane");
+                started.notify_one();
+                resume.notified().await;
+                ExecResult {
+                    code: 0,
+                    out: "captured".into(),
+                    err: String::new(),
+                }
+            })
+        }
+    });
+    let tmux = Tmux::with_runner(
+        "fake",
+        Some(runner),
+        Some(Arc::new(|_| vec!["sleep".into(), "30".into()])),
+    );
+    (PtyHub::new(registry(Arc::new(tmux))), started, resume)
+}
+
 #[tokio::test]
 async fn i6_a_viewer_that_leaves_while_its_snapshot_loads_does_not_keep_the_attach_alive() {
-    if !has_tmux() {
-        return;
-    }
-    let rt = RealTmux::new();
-    rt.session("ac-p3").await;
-    let hub = PtyHub::new(registry(rt.tmux.clone()));
+    let (hub, started, resume) = capture_fixture();
     let (_first, ftx) = Collect::new();
     let first_id = hub.subscribe("p3", ftx).await;
     let (late, ltx) = Collect::new();
-    let pending = hub.subscribe("p3", ltx); // awaits capture
-    drop(late); // leaves before it is added
-    pending.await;
+    let pending = tokio::spawn({
+        let hub = hub.clone();
+        async move { hub.subscribe("p3", ltx).await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), started.notified())
+        .await
+        .unwrap();
+    drop(late);
+    resume.notify_one();
+    pending.await.unwrap();
     hub.unsubscribe("p3", first_id);
     assert!(!hub.active("p3"));
-    hub.close_all();
+}
+
+#[tokio::test]
+async fn a_viewer_capturing_an_attach_that_ends_gets_a_close_message() {
+    let (hub, started, resume) = capture_fixture();
+    let (_first, ftx) = Collect::new();
+    let first_id = hub.subscribe("p3", ftx).await;
+    let (mut late, ltx) = Collect::new();
+    let pending = tokio::spawn({
+        let hub = hub.clone();
+        async move { hub.subscribe("p3", ltx).await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), started.notified())
+        .await
+        .unwrap();
+    hub.unsubscribe("p3", first_id);
+    resume.notify_one();
+    pending.await.unwrap();
+    late.pump();
+    assert!(late.closed);
+    assert!(!hub.active("p3"));
 }
 
 #[tokio::test]
