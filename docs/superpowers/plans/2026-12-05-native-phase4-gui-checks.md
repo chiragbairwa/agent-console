@@ -103,7 +103,7 @@ Run on 2026-12-05 by Claude with `native/scripts/gui-lab.sh` and `native/scripts
 | K2 | pass | `k2-lanes.png` | "This computer" and "Mac mini" lanes with frames. A box in a lane still drags. |
 | K3 | pass | `k3-shiftclick.png`, `h3`, `k2-lanes.png` | Drag saves the position. Double-click opens focus. Shift+click selects. Host badge and "1 queued" show. |
 | K4 | pass | `k4-*.png` | ⤢ focus, ⇄ view switch, ⋯ menu, port drag makes a "you" link, resize saved (718x476), double-click resets. |
-| K5 | **fail** | `k5-*.png` | Live output shows. The wheel does not scroll: the native terminal sends no mouse reports, and tmux runs with `mouse on`. |
+| K5 | pass (after the fix) | `k5-fixed-*.png` | First run failed: no mouse reports. Fixed: the wheel scrolls the tmux history in a box and in focus, and a drag in focus makes a tmux selection. |
 | K10 | pass | `k10-*.png` | `/`, `A`, `F` (one selected and none), `2`, Esc. |
 | K11 | pass | `k11-*.png` | Select All and Clear Selection. |
 | K12 | pass | `k12-*.png` | Pan, zoom 40 %, selection and the focus terminal came back after a restart. |
@@ -147,7 +147,7 @@ Run on 2026-12-05 by Claude with `native/scripts/gui-lab.sh` and `native/scripts
 
 ### Findings
 
-1. K5: the native terminal sends no mouse reports. With tmux `mouse on`, the wheel cannot scroll the history, and clicks do not reach Claude Code. 0.7.0 passes both through xterm.js.
+1. Fixed: K5. The native terminal sent no mouse reports. Now it sends them when tmux asks.
 2. Esc does not close the ⋯ box menu. In 0.7.0, Esc closes an open menu first.
 3. An API error shows as a toast "Error: /api/send: …" that stays on screen. 0.7.0 writes "Error: …" into the Activity feed.
 4. The Advisor agent menu opens at the left edge of the window, not under its button.

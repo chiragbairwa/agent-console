@@ -24,6 +24,7 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 14 | 3 | #18 (C5, C8) | Docs `truncated` only when true; locale-like tie sort; dirs field order | `ac-core/src/{viewer,dirs}.rs`, `ac-server/src/routes.rs`, tests | `docs_and_dirs_replies_keep_the_field_order_review_18`, `docs_with_the_same_time_sort_like_locale_compare`, `locale_cmp_puts_case_second_and_lowercase_first` | pass | `63c22b1`. |
 | 15 | 3 | #19 (C7) | `js_string` follows JavaScript `String` | `ac-server/src/routes.rs`, `ac-server/tests/server.rs` | `post_api_send_coerces_the_text_as_javascript_string_review_19` | pass | `63c22b1`. |
 | 16 | 3 | #20 (B1) | One port parser for `AC_PORT`; config port never wraps | `ac-core/src/store.rs`, `ac-server/src/serve.rs`, `ac-cli/src/{cli,open}.rs`, `ac-core/tests/store.rs` | `parse_port_accepts_the_number_forms_of_javascript_and_checks_the_range`, `load_config_does_not_wrap_a_port_out_of_range_review_20` | pass | `8ad0d32`. `ac-client` keeps its own `AC_PORT` read (no `ac-core` dependency). |
+| 17 | 4 | K5 | Mouse reports: `TermGrid::mouse_report` (SGR and X10); the view sends the wheel (box and focus) and clicks/drags (focus) to tmux | `ac-term/src/{grid,lib}.rs`, `ac-term/tests/grid.rs`, `ac-ui/src/term_view.rs`, `ac-ui/tests/term_view.rs` | 5 `ac-term` mouse tests, 4 `term_view` tests; Xvfb check: the wheel puts tmux in copy mode | pass | RED seen for both crates before the code. Xvfb: the wheel on a box gives tmux copy mode `[88/88]`; wheel down leaves it; a drag in focus copies a tmux selection. |
 
 ## Bulk gate log
 
@@ -33,3 +34,4 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 2026-12-05 20:53 | 2 | 5–7 | — | — (no Rust change after gate 1) | — | — | release build 35 s; package checks 10 s; bench 2 runs of about 1 min |
 | 2026-12-05 21:09 | 3 | 8–16 | pass | pass (5 s) | 904 / 1 / 2 | not run (no `src/` or `tests/` change) | 3 min 51 s |
 | 2026-12-05 21:14 | 3 | 8–16 (re-run) | pass | pass (1 s) | 905 / 0 / 2 | not run | 20 s |
+| 2026-12-05 21:58 | 4 | 17 | pass | pass (3 s) | 914 / 0 / 2 | not run (no `src/` or `tests/` change) | 4 min 51 s; release build 33 s |

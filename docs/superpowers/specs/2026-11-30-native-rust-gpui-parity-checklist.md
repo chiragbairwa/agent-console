@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **123 done, 18 partly done, 1 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **124 done, 17 partly done, 1 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -178,8 +178,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: Xvfb GUI check passed: drag, double-click focus, Shift+click, host badge, queued count (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] K4. Box buttons: Focus ⤢, ⇄, More ⋯, purple ● port (drag to another box to connect), resize grip (double-click resets). Size is saved.
   - Status 2026-12-05: Xvfb GUI check passed: ⤢, ⇄, ⋯, port link, resize saved and reset (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
-- [~] K5. Live mini terminal in each box (font 8, scrollback 100). Wheel scrolls the terminal. Ctrl+wheel zooms the canvas. A hidden window stops the stream. On resume, the server sends a fresh screen.
-  - Status 2026-12-05: Xvfb GUI check: live output passes. The wheel does not scroll, because the native terminal sends no mouse reports while tmux has `mouse on` (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K5. Live mini terminal in each box (font 8, scrollback 100). Wheel scrolls the terminal. Ctrl+wheel zooms the canvas. A hidden window stops the stream. On resume, the server sends a fresh screen.
+  - Status 2026-12-05: the terminal sends mouse reports when tmux asks for them (`mouse on`). The wheel scrolls the tmux history in a box and in focus; clicks and drags go to tmux in focus. Unit tests and an Xvfb check prove it.
 - [x] K6. Click a link line to cut it ("Cut Connection").
 - [x] K7. ⋯ menu of a worker: Add to Selection, Focus Terminal, Interrupt, Restart (Resume), Resume Last Session, Start Fresh, Stop, Open in VS Code, Remove Worker.
 - [x] K8. ⋯ menu of the advisor: also Add Reviewer…, Remove Reviewer, Swap Roles.
