@@ -100,8 +100,12 @@ impl HostPool {
                 st: Mutex::new(St::default()),
             }),
         };
-        for h in hosts {
-            pool.add(h);
+        {
+            let mut state = pool.st();
+            for host in hosts {
+                let entry = pool.make_entry(host, &mut state);
+                state.links.push(entry);
+            }
         }
         pool
     }
@@ -122,7 +126,7 @@ impl HostPool {
         }
     }
 
-    fn add(&self, h: Host) {
+    fn make_entry(&self, h: Host, state: &mut St) -> Entry {
         let id = h.id.clone();
         let link = HostLink::new(
             h,
@@ -136,16 +140,8 @@ impl HostPool {
                 watch_ms: self.i.o.watch_ms,
             },
         );
-        let serial = {
-            let mut g = self.st();
-            let s = g.next_serial;
-            g.next_serial += 1;
-            g.links.push(Entry {
-                link: link.clone(),
-                serial: s,
-            });
-            s
-        };
+        let serial = state.next_serial;
+        state.next_serial += 1;
         // The listener holds a weak handle: the link must not keep the pool alive.
         let weak = Arc::downgrade(&self.i);
         link.on_state(Arc::new(move |_| {
@@ -158,6 +154,7 @@ impl HostPool {
                 pool.maybe_reconnect(serial);
             }
         }));
+        Entry { link, serial }
     }
 
     /// True when the link is still in the pool, wants a reconnect, and is down or in error.
@@ -251,61 +248,68 @@ impl HostPool {
     /// A change of a connection field replaces the link. When the old link was up, the new one connects.
     /// The future ends when those connects end.
     pub async fn set(&self, hosts: Vec<Host>) {
-        let ids: HashSet<&str> = hosts.iter().map(|h| h.id.as_str()).collect();
-        let removed: Vec<HostLink> = {
-            let mut g = self.st();
-            let mut gone = vec![];
-            g.links.retain(|e| {
-                if ids.contains(e.link.host().id.as_str()) {
-                    true
-                } else {
-                    gone.push(e.link.clone());
-                    false
+        let (retired, replacements, profiles) = {
+            let mut state = self.st();
+            let mut old: std::collections::HashMap<_, _> = std::mem::take(&mut state.links)
+                .into_iter()
+                .map(|entry| (entry.link.host().id, entry))
+                .collect();
+            let mut replacements = Vec::new();
+            let mut profiles = Vec::new();
+            for host in hosts {
+                let id = host.id.clone();
+                let next = match old.remove(&id) {
+                    None => self.make_entry(host, &mut state),
+                    Some(entry) if entry.link.host() == host => entry,
+                    Some(entry) if same_link_keys(&entry.link.host(), &host) => {
+                        entry.link.set_host(host);
+                        profiles.push(id);
+                        entry
+                    }
+                    Some(entry) => {
+                        let reconnect =
+                            matches!(entry.link.state(), LinkState::Up | LinkState::Connecting)
+                                || host.auto_connect == Some(true);
+                        let next = self.make_entry(host, &mut state);
+                        replacements.push((
+                            id,
+                            entry.link,
+                            next.serial,
+                            next.link.clone(),
+                            reconnect,
+                        ));
+                        next
+                    }
+                };
+                state.links.push(next);
+            }
+            (
+                old.into_values().collect::<Vec<_>>(),
+                replacements,
+                profiles,
+            )
+        };
+        for id in profiles {
+            self.dispatch(PoolEvent { id, profile: true });
+        }
+        for entry in retired {
+            tokio::spawn(async move { entry.link.disconnect().await });
+        }
+        let mut waits = Vec::new();
+        for (id, old, serial, link, reconnect) in replacements {
+            let pool = self.clone();
+            let task = tokio::spawn(async move {
+                old.disconnect().await;
+                if reconnect && pool.serial(&id).ok() == Some(serial) {
+                    link.connect().await;
                 }
             });
-            gone
-        };
-        for l in removed {
-            tokio::spawn(async move { l.disconnect().await });
-        }
-        let mut waits = vec![];
-        for h in hosts {
-            let Ok((_, old)) = self.entry(&h.id) else {
-                self.add(h);
-                continue;
-            };
-            let old_host = old.host();
-            if old_host == h {
-                continue;
-            }
-            if same_link_keys(&old_host, &h) {
-                old.set_host(h.clone());
-                self.dispatch(PoolEvent {
-                    id: h.id,
-                    profile: true,
-                });
-                continue;
-            }
-            let was_up = matches!(old.state(), LinkState::Up | LinkState::Connecting);
-            self.st().links.retain(|e| e.link.host().id != h.id);
-            let gone = tokio::spawn(async move { old.disconnect().await });
-            let connect = was_up || h.auto_connect == Some(true);
-            let id = h.id.clone();
-            self.add(h);
-            let (fresh_serial, fresh) = self.entry(&id).expect("just added");
-            if connect {
-                let pool = self.clone();
-                waits.push(tokio::spawn(async move {
-                    let _ = gone.await;
-                    // A newer set() may have replaced the link again. Then this connect is not wanted.
-                    if pool.serial(&id).ok() == Some(fresh_serial) {
-                        fresh.connect().await;
-                    }
-                }));
+            if reconnect {
+                waits.push(task);
             }
         }
-        for w in waits {
-            let _ = w.await;
+        for task in waits {
+            let _ = task.await;
         }
     }
 

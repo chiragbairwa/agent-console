@@ -73,8 +73,7 @@ struct App {
     /// The capability for `/view/` URLs. It is not the console token: a viewed page can see its own URL.
     view_token: String,
     port: AtomicU16,
-    /// The JSON text of each state event, for the state sockets.
-    events: broadcast::Sender<Arc<str>>,
+    host_events: broadcast::Sender<StateEvent>,
     state_subs: AtomicUsize,
     shutdown: watch::Sender<bool>,
 }
@@ -119,7 +118,7 @@ pub async fn start_server(o: ServerOpts) -> anyhow::Result<ServerHandle> {
         .hosts
         .or_else(|| o.reg.hosts())
         .unwrap_or_else(|| HostPool::new(vec![], PoolOpts::new(o.port, "")));
-    let (events, _) = broadcast::channel::<Arc<str>>(4096);
+    let (host_events, _) = broadcast::channel(256);
     let (shutdown, _) = watch::channel(false);
     let mut bytes = [0u8; 24];
     rand::thread_rng().fill_bytes(&mut bytes);
@@ -132,7 +131,7 @@ pub async fn start_server(o: ServerOpts) -> anyhow::Result<ServerHandle> {
         hosts,
         view_token,
         port: AtomicU16::new(o.port),
-        events,
+        host_events,
         state_subs: AtomicUsize::new(0),
         shutdown,
     });
@@ -146,25 +145,9 @@ pub async fn start_server(o: ServerOpts) -> anyhow::Result<ServerHandle> {
     app.port.store(port, Ordering::SeqCst);
 
     let mut tasks = vec![];
-    // The registry events go to the state sockets.
-    let mut rx = app.reg.subscribe();
-    let tx = app.events.clone();
-    tasks.push(tokio::spawn(async move {
-        loop {
-            match rx.recv().await {
-                Ok(ev) => {
-                    if let Ok(s) = serde_json::to_string(&ev) {
-                        let _ = tx.send(Arc::from(s));
-                    }
-                }
-                Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    }));
     // The state changes of the hosts go to the state sockets too.
     {
-        let tx = app.events.clone();
+        let tx = app.host_events.clone();
         let hosts = app.hosts.clone();
         app.hosts
             .on_state(Arc::new(move |e: &ac_core::hostpool::PoolEvent| {
@@ -175,9 +158,7 @@ pub async fn start_server(o: ServerOpts) -> anyhow::Result<ServerHandle> {
                     latency_ms: l.latency_ms(),
                     last_error: l.last_error().filter(|s| !s.is_empty()),
                 };
-                if let Ok(s) = serde_json::to_string(&ev) {
-                    let _ = tx.send(Arc::from(s));
-                }
+                let _ = tx.send(ev);
             }));
     }
 
@@ -415,11 +396,7 @@ fn page_asset(path: &str) -> Option<(&'static str, &'static [u8])> {
 #[allow(clippy::result_large_err)]
 impl App {
     fn web_snapshot(&self) -> StateEvent {
-        let mut event = self.reg.snapshot();
-        if let StateEvent::Snapshot { version, .. } = &mut event {
-            *version = Some(WEB_VERSION.to_string());
-        }
-        event
+        web_version(self.reg.snapshot())
     }
 
     fn port(&self) -> u16 {
@@ -704,28 +681,37 @@ async fn ws_upgrade(parts: &mut Parts) -> Option<WebSocketUpgrade> {
 
 // ---------- sockets ----------
 
+fn web_version(mut event: StateEvent) -> StateEvent {
+    if let StateEvent::Snapshot { version, .. } = &mut event {
+        *version = Some(WEB_VERSION.to_string());
+    }
+    event
+}
+
 async fn state_socket(app: Arc<App>, mut socket: WebSocket) {
-    let mut rx = app.events.subscribe();
+    let mut host_events = app.host_events.subscribe();
+    let (snapshot, mut state_events) = app.reg.snapshot_and_subscribe();
     let mut shut = app.shutdown.subscribe();
     app.state_subs.fetch_add(1, Ordering::SeqCst);
-    let snap = serde_json::to_string(&app.web_snapshot()).unwrap_or_default();
+    let snap = serde_json::to_string(&web_version(snapshot)).unwrap_or_default();
     if socket.send(Message::Text(snap.into())).await.is_ok() {
         loop {
-            tokio::select! {
-                ev = rx.recv() => match ev {
-                    Ok(s) => {
-                        if socket.send(Message::Text(s.to_string().into())).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => break,
-                },
+            let event = tokio::select! {
+                ev = host_events.recv() => ev,
+                ev = state_events.recv() => ev,
                 m = socket.recv() => match m {
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                    Some(Ok(_)) => {}
+                    Some(Ok(_)) => continue,
                 },
                 _ = shut.changed() => break,
+            };
+            // After lag the client reconnects and receives a fresh snapshot.
+            let Ok(event) = event else { break };
+            let Ok(text) = serde_json::to_string(&event) else {
+                break;
+            };
+            if socket.send(Message::Text(text.into())).await.is_err() {
+                break;
             }
         }
     }
@@ -1103,17 +1089,21 @@ async fn post_hosts(app: &Arc<App>, parts: &[&str], body: &Value) -> Response {
                 Err(e) => return err_json(400, e.to_string()),
             }
         }
+        // Keep the on-disk config, live config and host list in the same order.
+        let mut cfg = app.cfg.lock().unwrap();
         if let Err(e) = app.reg.store().save_hosts(&out) {
             return err_json(500, e.to_string());
         }
-        app.cfg.lock().unwrap().hosts = Some(out.clone());
+        cfg.hosts = Some(out.clone());
         // A replaced link that was up connects again in the background. The pool changes
         // its list at once, so this polls the future one time before it goes to a task.
         let hosts = app.hosts.clone();
         let mut fut = Box::pin(async move { hosts.set(out).await });
         let waker = futures_util::task::noop_waker();
         let mut cx = std::task::Context::from_waker(&waker);
-        if std::future::Future::poll(fut.as_mut(), &mut cx).is_pending() {
+        let pending = std::future::Future::poll(fut.as_mut(), &mut cx).is_pending();
+        drop(cfg);
+        if pending {
             tokio::spawn(fut);
         }
         return ok_json(json!({ "ok": true }));

@@ -3038,3 +3038,24 @@ async fn a_need_can_be_denied_before_the_wait_future_is_polled() {
     assert!(reg.resolve_need(&needs[0].nid, NeedDecision::Deny, None));
     assert_eq!(pending.await.decision, NeedDecision::Deny);
 }
+
+#[tokio::test(start_paused = true)]
+async fn snapshot_and_subscription_have_the_same_boundary() {
+    let context = Ctx::new();
+    let registry = context.reg();
+    registry.activity("before subscription");
+    let (snapshot, mut stream) = registry.snapshot_and_subscribe();
+    let StateEvent::Snapshot { state, .. } = snapshot else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(state.activity.last().unwrap().text, "before subscription");
+    assert!(matches!(
+        stream.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
+    registry.activity("after subscription");
+    let StateEvent::Activity { item } = stream.try_recv().unwrap() else {
+        panic!("expected the next activity");
+    };
+    assert_eq!(item.text, "after subscription");
+}

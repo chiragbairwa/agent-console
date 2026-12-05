@@ -64,7 +64,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] C5. `GET /api/health`, `/api/state`, `/api/dirs`, `/api/branches`, `/api/agents`, `/api/repos`, `/api/hosts`, `/api/external`, `/api/workers`.
   - Status 2026-12-02: review #18 (field order) open; `GET /api/workers` untested.
 - [~] C6. `POST /api/hosts` (save list, `import`, `<id>/check`, `<id>/connect`, `<id>/disconnect`, `<id>/shell`).
-  - Status 2026-12-02: review #6 (host pool) open; disconnect untested.
+  - Status 2026-12-05: concurrent saves keep disk and live host profiles in order. Disconnect still needs a route test.
 - [~] C7. `POST /api/hook`, `/api/tool`, `/api/send`, `/api/links` (connect, `cut`), `/api/needs/<nid>`, `/api/advisor`, `/api/reviewer` (`remove`, `swap-roles`), `/api/external`.
   - Status 2026-12-02: review #19 (send coercion) open.
 - [~] C8. `GET /api/workers/<id>/transcript`, `/docs`, `/send-preview`.
@@ -72,7 +72,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] C9. `POST /api/workers` (spawn) and `POST /api/workers/<id>/<action>`: `move`, `resize` (`reset`), `interrupt`, `stop`, `restart` (`resume`), `remove`, `send` (Send to Host: `to`, `brief`, `folder`), `open-editor`.
   - Status 2026-12-02: no route test for interrupt, stop, restart, remove, open-editor.
 - [~] C10. `/ws/state`: first message `snapshot` (with `version`), then the events `worker`, `removed`, `links`, `needs`, `pulse`, `activity`, `queued`, `steps`, `host`.
-  - Status 2026-12-02: review #10 (lag, order) open; not all events tested.
+  - Status 2026-12-05: snapshot boundary tested and lag closes the stream for reconnect. The full event matrix still needs coverage.
 - [~] C11. `/ws/term/<id>`: raw bytes out; input bytes, `{"resize":[c,r]}` and `{"typing":1}` in.
   - Status 2026-12-05: PTY attach and late viewer regressions fixed and tested. Output queue limit (#7) remains open.
 - [~] C12. `/hook/<Event>` for Claude HTTP hooks. `PreToolUse` waits with no time limit.
@@ -162,7 +162,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] J4. Each step: state (done ✓, running, next), time on the right, tool calls (✓ / ▶) and result on hover.
   - Status 2026-12-05: Step rows and action tooltips wired in Flow. No recorded GUI test.
 - [~] J5. KPI strip and advisor box KPIs: agents running, steps done, needs you, longest step, finished. Hover shows the current step of each agent.
-  - Status 2026-12-05: Canvas KPI strip and advisor KPI box wired. No recorded GUI test.
+  - Status 2026-12-05: isolated Xvfb smoke showed both KPI presentations. Agent details on hover still need a check.
 - [~] J6. Global switch Terminals | Flow. Per-box ⇄ switch. The choice is saved on this client.
   - Status 2026-12-05: Global and per-box view switches wired. Preferences persist in ui-state.json. No recorded GUI test.
 - [~] J7. Codex boxes and remote boxes show no steps (same as `0.7.0`).
@@ -234,7 +234,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] M5. Folder chooser: starts on the Desktop, shortcuts Desktop, Home and roots, ⎇ marks a Git repo, Up one folder, clear the folder, works on remote hosts. The API also takes `hidden=1`.
   - Status 2026-12-05: folder chooser overlay wired. Path and listing logic have unit tests. No recorded GUI test.
 - [~] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
-  - Status 2026-12-05: Native Import Sessions dialog wired. No recorded GUI test.
+  - Status 2026-12-05: isolated Xvfb smoke opened the empty native Import Sessions dialog. Per-session actions still need GUI checks.
 - [ ] M7. Linked card: shows the latest messages from the transcript, polls the session status.
   - Status 2026-12-02: only a static "Linked session" text; no messages or status poll.
 - [~] M8. Theme: Auto, Light, Dark.
@@ -246,7 +246,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## N. Remote hosts (`src/hosts.ts`, `src/ssh.ts`, `src/hostpool.ts`, `src/hostcheck.ts`, `src/sendtohost.ts`) — phase 2 core, phase 3 UI
 
 - [~] N1. Hosts dialog: table (Name, Server, Group, Labels, Status, Workers), + Add Host, Import `~/.ssh/config`, Edit, Run Doctor, Open Shell, double-click to connect.
-  - Status 2026-12-05: Native host manager wired from the toolbar. No recorded GUI test.
+  - Status 2026-12-05: isolated Xvfb smoke opened and dismissed the native host manager. Host operations still need GUI checks.
 - [~] N2. Host editor tabs Basic, Advanced, Behaviour, Notes: name, SSH alias or `user@host`, port, key file, ProxyJump, repo folders, tunnel port, group, labels, colour, auto connect, reconnect, sleep warning. Test Connection, Save, Save and Connect.
   - Status 2026-12-05: Host editor wired from the manager and side panel. No recorded GUI test.
 - [x] N3. No passwords: a `password` key is refused. Duplicate ids are refused.
