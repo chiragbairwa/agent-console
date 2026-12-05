@@ -3130,3 +3130,30 @@ async fn a_pulse_keeps_its_order_after_the_snapshot_boundary_and_lag_is_reported
         Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
     ));
 }
+
+/// B4: a change writes `state.json` 200 ms later (debounce). `flush` writes at once, as on exit.
+#[tokio::test(start_paused = true)]
+async fn state_writes_are_debounced_200_ms_and_flush_writes_at_once() {
+    let c = Ctx::new();
+    let r = c.reg();
+    r.spawn(spawn_in("Nova", "/r/n")).await.unwrap();
+    r.flush();
+    let path = c.dir.path().join("state.json");
+    let x_on_disk = || -> f64 {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["workers"][0]["x"].as_f64().unwrap()
+    };
+    let start = x_on_disk();
+    r.move_to("nova", 1234.0, 5.0);
+    sleep_ms(150).await;
+    assert_eq!(x_on_disk(), start, "written before the debounce ended");
+    r.move_to("nova", 2345.0, 5.0);
+    sleep_ms(150).await;
+    assert_eq!(x_on_disk(), start, "a new change restarts the debounce");
+    sleep_ms(60).await;
+    assert_eq!(x_on_disk(), 2345.0);
+    r.move_to("nova", 3456.0, 5.0);
+    r.flush();
+    assert_eq!(x_on_disk(), 3456.0);
+}

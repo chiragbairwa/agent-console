@@ -26,10 +26,7 @@ Usage:
 
 /// The port: `AC_PORT`, else the port of the config.
 fn port_of(store: &Store) -> u16 {
-    std::env::var("AC_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or_else(|| store.load_config().port)
+    ac_core::store::port_from_env(store.load_config().port)
 }
 
 /// Run one command. Returns the exit code.

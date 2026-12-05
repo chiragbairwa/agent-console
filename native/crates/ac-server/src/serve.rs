@@ -108,10 +108,7 @@ pub struct RunningConsole {
 pub async fn start_console() -> Result<RunningConsole> {
     let store = Store::from_env();
     let cfg = store.load_config();
-    let port: u16 = std::env::var("AC_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(cfg.port);
+    let port = ac_core::store::port_from_env(cfg.port);
     let token = store.try_get_token()?;
     let tmux = Arc::new(Tmux::new(
         &std::env::var("AC_TMUX_SOCKET").unwrap_or_else(|_| "agent-console".into()),
