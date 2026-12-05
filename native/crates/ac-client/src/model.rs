@@ -155,7 +155,8 @@ impl Console {
         }
     }
 
-    fn push_activity(&mut self, a: Activity) {
+    /// Add one line to the feed. The UI also adds its own lines (for example a failed request).
+    pub fn push_activity(&mut self, a: Activity) {
         self.activity.push_back(a);
         while self.activity.len() > ACTIVITY_MAX {
             self.activity.pop_front();

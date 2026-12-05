@@ -96,6 +96,24 @@ enum Drag {
     },
 }
 
+/// The Activity line of a failed request: "Error: <error field>", else the status, else the text.
+pub fn error_line(error: &str) -> String {
+    // A REST error is "POST <path>: <status> <body>". The body is JSON.
+    if let Some((_, rest)) = error.split_once(": ")
+        && let Some(status) = rest
+            .split(' ')
+            .next()
+            .filter(|s| s.len() == 3 && s.chars().all(|c| c.is_ascii_digit()))
+    {
+        let body = rest.find('{').map(|i| &rest[i..]);
+        let field = body
+            .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string));
+        return format!("Error: {}", field.unwrap_or_else(|| status.to_string()));
+    }
+    format!("Error: {error}")
+}
+
 /// What a popup shows.
 #[derive(Clone)]
 enum PopKind {
@@ -220,7 +238,6 @@ pub struct ConsoleApp {
     save_task: Option<gpui::Task<()>>,
     theme: Theme,
     handle: FocusHandle,
-    pub last_error: Option<String>,
     /// The start error of the console server (Electrobun error page). Retry clears it.
     pub start_error: Option<String>,
     /// The number of open needs, for the tray title.
@@ -309,7 +326,6 @@ impl ConsoleApp {
             save_task: None,
             theme: theme::dark(),
             handle: cx.focus_handle(),
-            last_error: None,
             start_error: None,
             needs_count: Default::default(),
             ep,
@@ -507,8 +523,12 @@ impl ConsoleApp {
                 self.conn = s;
                 cx.notify();
             }
-            ClientEvent::PostFailed { path, error } => {
-                self.last_error = Some(format!("{path}: {error}"));
+            // As the web page: the error goes into the Activity feed.
+            ClientEvent::PostFailed { error, .. } => {
+                self.console.push_activity(ac_client::Activity {
+                    at: crate::flow::now_ms(),
+                    text: error_line(&error),
+                });
                 cx.notify();
             }
         }
@@ -1051,7 +1071,6 @@ impl ConsoleApp {
 
     fn on_bg_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pop = None;
-        self.last_error = None;
         let p = self.canvas_pt(pt(e.position));
         let curves = self.wire_curves();
         let keyed: Vec<(String, Curve)> = curves
@@ -1203,6 +1222,13 @@ impl ConsoleApp {
 
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        // Esc closes an open popup first, as in the web page (finding 2 of the phase 4 checks).
+        if k.key == "escape" && !k.modifiers.shift && self.dialog.is_none() && self.pop.is_some() {
+            self.pop = None;
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if self.dialog.is_some() {
             if k.key == "escape" {
                 match &self.dialog {
@@ -2276,7 +2302,6 @@ impl ConsoleApp {
         let wires = self.wire_layer();
         let pop = self.render_pop(cx);
         let overlays = self.render_overlays(cx);
-        let err = self.last_error.clone();
         let empty = workers.is_empty();
         let t = &self.theme;
         div()
@@ -2295,20 +2320,6 @@ impl ConsoleApp {
             .children(ports)
             .children(overlays)
             .children(pop)
-            .children(err.map(|e| {
-                div()
-                    .absolute()
-                    .left(px(12.))
-                    .bottom(px(12.))
-                    .px_2()
-                    .py_1()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(t.warn)
-                    .bg(t.panel)
-                    .text_size(px(12.))
-                    .child(format!("Error: {e}"))
-            }))
             .when(empty || self.start_error.is_some(), |d| {
                 d.child(div().p_4().text_color(t.muted).child(match (&self.start_error, self.conn) {
                     (Some(e), _) => format!("Agent Console could not start. {e} Fix it, then use Retry in the tray menu."),
@@ -2626,13 +2637,11 @@ impl ConsoleApp {
                     .get("advisor")
                     .and_then(|w| w.agent.clone())
                     .or_else(|| Some("claude".into()));
-                self.open_seat(
-                    SeatKind::Advisor { current },
-                    16.,
+                let (x, y) = crate::dialogs::seat_anchor(
+                    f32::from(window.mouse_position().x),
                     self.area.get().1,
-                    window,
-                    cx,
                 );
+                self.open_seat(SeatKind::Advisor { current }, x, y, window, cx);
             }
             A::ImportSessions => {
                 let dialog = cx.new(|cx| ImportDialog::new(self.tx.clone(), cx));
