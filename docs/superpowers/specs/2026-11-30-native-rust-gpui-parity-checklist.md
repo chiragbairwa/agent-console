@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **130 done, 13 partly done, 0 not started** (143 items).
+**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **129 done, 14 partly done, 0 not started** (143 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -190,8 +190,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] K12. Restore on start: pan/zoom, selection and the open focus terminal.
   - Status 2026-12-05: Xvfb GUI check passed: pan, zoom, selection and focus come back after a restart (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
-- [x] K13. Drop a file on a terminal: the path is typed (the file content is not read).
-  - Status 2026-12-06: an XDND file source on Xvfb delivered the exact quoted UTF-8 path with a trailing space to the fake PTY in a canvas tile and in focus mode. [Evidence](../evidence/2026-12-06-native-input/k13/README.md).
+- [~] K13. Drop a file on a terminal: the path is typed (the file content is not read).
+  - Status 2026-12-06: an XDND file source on Xvfb delivered the exact quoted UTF-8 path with a trailing space to the fake PTY in a canvas tile and in focus mode. GNOME Wayland delivered file-drop events to the window. The scratch terminal did not capture the expected quoted path, so the Wayland terminal drop remains open. [Evidence](../evidence/2026-12-06-native-input/k13/README.md).
 - [x] K14. Two clients on one box: the last client that fits the terminal sets the size.
   - Status 2026-12-05: Xvfb check passed with a second `/ws/term` client: the last client sets the size (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 
@@ -206,7 +206,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] L4. Details panel: activity and data of the box (show or hide).
   - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] L5. Bracketed paste. Typing and paste send the typing signal.
-  - Status 2026-12-06: on Xvfb, Ctrl+Shift+V captured exact bracketed and plain paste bytes in a raw PTY. Each paste and a separate keystroke advanced `lastUserInputAt`. [Evidence](../evidence/2026-12-06-native-input/l5/README.md).
+  - Status 2026-12-06: on Xvfb, Ctrl+Shift+V captured exact bracketed and plain paste bytes in a raw PTY. Each paste and a separate keystroke advanced `lastUserInputAt`. The GNOME Wayland scratch terminal also captured the probe text within the bracketed paste markers. [Evidence](../evidence/2026-12-06-native-input/l5/README.md).
 - [x] L6. Files: list of `.md` and `.html` below the worker folder, newest first, filter box. No hidden files. `.gitignore` applies in a Git repo.
   - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] L7. Markdown in GitHub style: tables, task lists, code blocks, `mermaid` diagrams.
@@ -280,7 +280,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   3. Minimize, maximize, restore, and close using the window buttons. Closing keeps the app in the tray.
   4. Resize from all four edges and all four corners. Check that the cursor changes on the edges.
   5. Check the shadow and rounded corners. Both disappear when the window is maximized or tiled.
-  - Status 2026-12-06: frame unit tests and forced-frame Xvfb button rendering passed on 2026-12-05. GNOME Wayland verification is pending.
+  - Status 2026-12-06: frame unit tests and forced-frame Xvfb button rendering passed on 2026-12-05. The GNOME Wayland trace confirms move, maximize, minimize, and window close. Restore, all resize directions and cursors, shadow and corner appearance, and continued tray access on GNOME are pending.
 
 ## Q. Packaging and release (`.github/workflows`, `scripts/build.ts`) — phase 4
 
