@@ -44,6 +44,8 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 31 | 6 | Q2 | Add the arm64 DMG and the two Darwin CLI archives | `.github/workflows/native-release.yml`, `native/scripts/package-macos.sh` | YAML and actionlint with ShellCheck, Bash syntax, iconset validation, bundle staging and x64 rejection with stubbed Apple tools, tar extraction and CLI help with a Linux binary | hosted | Real DMG and both Darwin archives are unverified. The app bundle uses ad hoc signing. Developer ID signing, notarization and Finder and Gatekeeper checks are pending. |
 | 32 | 6 | Q3 | Add an unsigned Windows x64 MSI and an extraction smoke test | `.github/workflows/native-release.yml`, `native/scripts/{agent-console.wxs,package-windows.ps1}` | PowerShell parser and missing-WiX preflight. Linux `wixl` produced an x64 fixture MSI with a Start menu shortcut. `msiextract` returned a byte-identical payload. | hosted | Windows WiX build and Windows Installer extraction are unverified. Install, app launch, uninstall and tmux and worker behavior are pending. |
 
+| 33 | 4 | L5 | Verify Ctrl+Shift+V and the typing signal in the focus terminal | `docs/superpowers/evidence/2026-12-06-native-input/l5/` | xclip owns CLIPBOARD on Xvfb. Compare raw PTY bytes with bracketed mode on and off and verify `lastUserInputAt` after each paste and a keystroke. | pass | [Capture and logs](../evidence/2026-12-06-native-input/l5/README.md). |
+
 ## Bulk gate log
 
 | Date and time | Phase | Rows | fmt | clippy | cargo test (pass/fail/ignored) | bun test / typecheck | Duration |
@@ -60,3 +62,4 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 2026-12-06 | 5 | 23–25 | pass | pass | 927 / 0 / 2 | not run (native-only changes) | Full locked workspace gate completed in an isolated process session. Two earlier attempts ended with SIGTERM before all suites ran. |
 | 2026-12-06 | 6 | 27–30 | — | — | — | — | Workflow passed actionlint. Linux release shell steps ran locally. The package verifier passed 13 checks and the final manifest verified all three files. |
 | 2026-12-06 | 6 | 31–32 | pass | pass | 927 / 0 / 2 | not run (no `src/` or `tests/` changes) | Local packaging checks passed. The macOS and Windows release jobs have yet to run. |
+| 2026-12-06 | 4 | 33 | pass | pass | 927 / 0 / 2 | — | Fresh locked release build and workspace gate passed. |

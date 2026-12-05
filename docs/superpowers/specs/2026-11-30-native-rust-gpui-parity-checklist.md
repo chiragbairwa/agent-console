@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **128 done, 15 partly done, 0 not started** (143 items).
+**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **129 done, 14 partly done, 0 not started** (143 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -205,8 +205,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: Xvfb GUI check passed; Send to Host… shows only with a host, as in 0.7.0 (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] L4. Details panel: activity and data of the box (show or hide).
   - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
-- [~] L5. Bracketed paste. Typing and paste send the typing signal.
-  - Status 2026-12-05: typing and the typing signal pass on Xvfb. Paste not checked (no clipboard owner) (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] L5. Bracketed paste. Typing and paste send the typing signal.
+  - Status 2026-12-06: on Xvfb, Ctrl+Shift+V captured exact bracketed and plain paste bytes in a raw PTY. Each paste and a separate keystroke advanced `lastUserInputAt`. [Evidence](../evidence/2026-12-06-native-input/l5/README.md).
 - [x] L6. Files: list of `.md` and `.html` below the worker folder, newest first, filter box. No hidden files. `.gitignore` applies in a Git repo.
   - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] L7. Markdown in GitHub style: tables, task lists, code blocks, `mermaid` diagrams.
