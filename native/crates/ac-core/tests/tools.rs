@@ -224,6 +224,37 @@ async fn send_to_worker_resolves_the_name_links_and_delivers_with_a_pulse() {
     assert!(t.pulse("advisor", "web-app"));
 }
 
+/// G3, review #10: the pulse comes before the activity line of the same message, as in `0.7.0`.
+#[tokio::test(start_paused = true)]
+async fn send_to_worker_publishes_the_pulse_before_the_activity() {
+    let t = T::new().await;
+    let before = t.events().len();
+    t.call(
+        "advisor",
+        "send_to_worker",
+        json!({"id": "nova", "text": "hi"}),
+    )
+    .await;
+    let evs = t.events()[before..].to_vec();
+    let pulse = evs
+        .iter()
+        .position(
+            |e| matches!(e, StateEvent::Pulse { from, to } if from == "advisor" && to == "nova"),
+        )
+        .expect("a pulse");
+    let act = evs
+        .iter()
+        .position(|e| matches!(e, StateEvent::Activity { item } if item.text.starts_with("Advisor → Nova:")))
+        .expect("an activity");
+    assert!(pulse < act, "{evs:?}");
+    assert_eq!(
+        evs.iter()
+            .filter(|e| matches!(e, StateEvent::Pulse { .. }))
+            .count(),
+        1
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn send_to_worker_is_refused_when_the_user_cut_the_advisor_link() {
     let t = T::new().await;

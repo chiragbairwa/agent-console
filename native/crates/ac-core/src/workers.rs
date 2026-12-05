@@ -2041,7 +2041,10 @@ impl Registry {
         self.persist();
     }
 
+    /// Publish under the registry lock, as the other events, so a pulse keeps its place at the
+    /// snapshot boundary (review #10).
     pub fn pulse(&self, from: &str, to: &str) {
+        let _state = self.g();
         self.emit(StateEvent::Pulse {
             from: from.to_string(),
             to: to.to_string(),

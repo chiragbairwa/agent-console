@@ -3097,3 +3097,36 @@ async fn snapshot_and_subscription_have_the_same_boundary() {
     };
     assert_eq!(item.text, "after subscription");
 }
+
+/// G3, review #10: a pulse after the subscription boundary reaches the stream, in order with the
+/// other events. A subscriber that falls behind gets `Lagged`, so the socket can resync.
+#[tokio::test(start_paused = true)]
+async fn a_pulse_keeps_its_order_after_the_snapshot_boundary_and_lag_is_reported() {
+    let c = Ctx::new();
+    let r = c.reg();
+    r.spawn(spawn_in("Nova", "/r/s")).await.unwrap();
+    r.spawn(spawn_in("Atlas", "/r/b")).await.unwrap();
+    r.pulse("atlas", "nova");
+    let (_snapshot, mut stream) = r.snapshot_and_subscribe();
+    r.activity("one");
+    r.deliver("atlas", "nova", "hello").await.unwrap();
+    r.activity("two");
+    let mut got = vec![];
+    while let Ok(e) = stream.try_recv() {
+        match e {
+            StateEvent::Activity { item } => got.push(item.text),
+            StateEvent::Pulse { from, to } => got.push(format!("pulse {from}>{to}")),
+            _ => {}
+        }
+    }
+    assert_eq!(got, vec!["one", "pulse atlas>nova", "two"]);
+
+    let mut slow = r.subscribe();
+    for _ in 0..5000 {
+        r.pulse("atlas", "nova");
+    }
+    assert!(matches!(
+        slow.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+    ));
+}
