@@ -25,12 +25,15 @@ use crate::dialogs::{
     self, DialogEvent, HostChoice, ImportDialog, SeatKind, SeatPicker, SendToHostDialog,
 };
 use crate::files_view::{self, FilesEvent, FilesView, ViewerWorker};
+use crate::flow;
 use crate::hosts_ui::{self, HostsDialog, HostsEvent};
 use crate::input::{InputEvent, TextInput};
+use crate::kpis;
+use crate::lanes::{self, Lane, LaneView, LaneWorker};
 use crate::links::{self, Curve, WireStyle};
 use crate::menus::{self, Action};
 use crate::needs::{self, NeedAction};
-use crate::restore::{self, FileStore};
+use crate::restore::{self, FileStore, Store};
 use crate::sendbox;
 use crate::term_view::{Fit, TermView, cell_width, line_height};
 use crate::theme::{self, Theme, ThemeMode};
@@ -217,6 +220,9 @@ pub struct ConsoleApp {
     hosts: Option<Entity<HostsDialog>>,
     pending_shell: Option<String>,
     dialog: Option<OpenDialog>,
+    view: ViewMode,
+    flipped: HashSet<String>,
+    lanes: Option<Vec<Lane>>,
     /// The open popup: a wire menu, a box menu or the reviewer picker.
     pop: Option<Pop>,
     /// The pulse dots that run now: sender, receiver, start time.
@@ -299,6 +305,18 @@ impl ConsoleApp {
             hosts: None,
             pending_shell: None,
             dialog: None,
+            view: if store.get_item("ac.view").ok().flatten().as_deref() == Some("flow") {
+                ViewMode::Flow
+            } else {
+                ViewMode::Terminals
+            },
+            flipped: store
+                .get_item("ac.flipped")
+                .ok()
+                .flatten()
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_default(),
+            lanes: None,
             pop: None,
             pulses: Vec::new(),
             talking: HashMap::new(),
@@ -325,6 +343,11 @@ impl ConsoleApp {
         }
         match ev {
             ClientEvent::State(e) => {
+                if let ac_client::StateEvent::Worker { worker } = &e
+                    && !self.console.workers.contains_key(&worker.id)
+                {
+                    self.lanes = None;
+                }
                 let host_event = matches!(e, ac_client::StateEvent::Host { .. });
                 match self.console.apply(e) {
                     Changed::All => {
@@ -351,6 +374,7 @@ impl ConsoleApp {
                         if let Some(hosts) = &self.hosts {
                             hosts.update(cx, |h, cx| h.reload(cx));
                         }
+                        self.lanes = None;
                         // A snapshot follows a (re)connect: every terminal socket is new.
                         self.vis.reset();
                         for t in self.tiles.values() {
@@ -371,6 +395,8 @@ impl ConsoleApp {
                         cx.notify();
                     }
                     Changed::Removed(id) => {
+                        self.lanes = None;
+                        self.flipped.remove(&id);
                         if self.vis.remove(&id) {
                             let _ = self
                                 .tx
@@ -506,6 +532,100 @@ impl ConsoleApp {
             w: w.w.map(|v| v as f32).unwrap_or(dw),
             h: w.h.map(|v| v as f32).unwrap_or(dh),
         }
+    }
+
+    fn shows_flow(&self, worker: &Worker) -> bool {
+        flow::is_flow(
+            worker.kind.as_deref(),
+            self.view == ViewMode::Flow,
+            self.flipped.contains(&worker.id),
+        )
+    }
+
+    fn save_view(&mut self) {
+        let _ = self.store.set_item(
+            "ac.view",
+            if self.view == ViewMode::Flow {
+                "flow"
+            } else {
+                "term"
+            },
+        );
+        if let Ok(raw) = serde_json::to_string(&self.flipped) {
+            let _ = self.store.set_item("ac.flipped", &raw);
+        }
+    }
+
+    fn group_by_host(&mut self, cx: &mut Context<Self>) {
+        if self.lanes.take().is_some() {
+            return;
+        }
+        let workers = self
+            .console
+            .workers
+            .values()
+            .map(|w| {
+                let rect = self.rect(w);
+                let role = match w.role {
+                    ac_client::Role::Advisor => "advisor",
+                    ac_client::Role::Reviewer => "reviewer",
+                    _ => "worker",
+                };
+                let mut worker = LaneWorker::new(&w.id, w.host.as_deref(), role);
+                worker.w = Some(rect.w);
+                worker.h = Some(rect.h);
+                worker
+            })
+            .collect::<Vec<_>>();
+        let hosts = self
+            .hosts
+            .as_ref()
+            .map(|hosts| {
+                hosts
+                    .read(cx)
+                    .hosts()
+                    .iter()
+                    .map(|h| (h.id.clone(), h.name.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let layout = lanes::lane_layout(&workers, &hosts);
+        for m in layout.moves {
+            let w = &mut self.console.workers[&m.id];
+            (w.x, w.y) = (f64::from(m.x), f64::from(m.y));
+            self.post(
+                format!("/api/workers/{}/move", m.id),
+                serde_json::json!({"x":m.x,"y":m.y}),
+            );
+        }
+        self.lanes = Some(layout.lanes);
+        self.fit_all(cx);
+    }
+
+    fn lane_frames(&self, cx: &App) -> Vec<gpui::Div> {
+        let Some(lanes) = &self.lanes else {
+            return Vec::new();
+        };
+        let views = lanes
+            .iter()
+            .map(|lane| {
+                let host = self
+                    .hosts
+                    .as_ref()
+                    .and_then(|h| h.read(cx).hosts().iter().find(|h| h.id == lane.host));
+                LaneView {
+                    lane: lane.clone(),
+                    color: lanes::host_color(&lane.host, host.and_then(|h| h.color.as_deref())),
+                    state: if lane.host == "local" {
+                        "local"
+                    } else {
+                        host.map_or("unknown", |h| h.state.as_str())
+                    }
+                    .to_string(),
+                }
+            })
+            .collect::<Vec<_>>();
+        lanes::lane_frames(&self.theme, &views, self.cam.zoom, self.cam.x, self.cam.y)
     }
 
     fn boxes(&self) -> Vec<(String, Box2)> {
@@ -896,6 +1016,7 @@ impl ConsoleApp {
                 id, moved: true, ..
             }) => {
                 if let Some(b) = self.local.remove(&id) {
+                    self.lanes = None;
                     if let Some(w) = self.console.workers.get_mut(&id) {
                         (w.x, w.y) = (b.x as f64, b.y as f64);
                     }
@@ -909,6 +1030,7 @@ impl ConsoleApp {
                 id, moved: true, ..
             }) => {
                 if let Some(b) = self.local.remove(&id) {
+                    self.lanes = None;
                     if let Some(w) = self.console.workers.get_mut(&id) {
                         (w.w, w.h) = (Some(b.w as f64), Some(b.h as f64));
                     }
@@ -925,6 +1047,9 @@ impl ConsoleApp {
     }
 
     fn on_wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if !e.modifiers.control {
+            return;
+        }
         let dy = match e.delta {
             ScrollDelta::Pixels(p) => f32::from(p.y),
             ScrollDelta::Lines(l) => l.y,
@@ -1021,7 +1146,7 @@ impl ConsoleApp {
             .console
             .workers
             .values()
-            .filter(|w| !w.is_linked() && Some(&w.id) != focus_id.as_ref())
+            .filter(|w| !w.is_linked() && !self.shows_flow(w) && Some(&w.id) != focus_id.as_ref())
             .filter(|w| self.rect(w).intersects(&view))
             .map(|w| w.id.clone())
             .collect();
@@ -1149,6 +1274,20 @@ impl ConsoleApp {
                 .child(label)
         };
         let mut head = head.child(div().flex_1());
+        if !w.is_linked() && w.kind.as_deref() != Some("shell") {
+            let id = id.clone();
+            head = head.child(ib(format!("flip-{id}"), "⇄").on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !this.flipped.remove(&id) {
+                        this.flipped.insert(id.clone());
+                    }
+                    this.save_view();
+                    cx.notify();
+                }),
+            ));
+        }
         if !w.is_linked() {
             let fid = id.clone();
             head = head.child(ib(format!("focus-{id}"), "⤢").on_mouse_down(
@@ -1222,6 +1361,11 @@ impl ConsoleApp {
                 .text_size(px(12. * z))
                 .text_color(t.muted)
                 .child("Linked session: runs in its own terminal")
+                .into_any_element()
+        } else if self.shows_flow(w) {
+            let model =
+                flow::box_model(&self.console, w, flow::now_ms(), flow::local_offset_secs());
+            flow::flow_box(&model, t, id.as_str(), w.role != ac_client::Role::Worker, z)
                 .into_any_element()
         } else if let Some(tile) = self.tiles.get(&w.id) {
             let cols_rows = if sized {
@@ -1876,6 +2020,7 @@ impl ConsoleApp {
             .on_mouse_move(cx.listener(Self::on_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
             .on_scroll(cx.listener(Self::on_wheel))
+            .children(self.lane_frames(cx))
             .child(wires)
             .children(boxes)
             .children(ports)
@@ -2164,7 +2309,7 @@ impl ConsoleApp {
         let state = ToolbarState {
             version,
             live: self.conn == ConnState::Up,
-            view: ViewMode::Terminals,
+            view: self.view,
             advisor_label: self.console.workers.get("advisor").map(|w| {
                 let agent = w.agent.as_deref().unwrap_or("claude");
                 menus::REVIEWER_AGENTS
@@ -2174,7 +2319,7 @@ impl ConsoleApp {
                     .unwrap_or_else(|| format!("Advisor: {agent} ▾"))
             }),
             theme: self.theme_mode,
-            group_on: false,
+            group_on: self.lanes.is_some(),
         };
         let url = sendbox::browser_url(&self.ep);
         toolbar::toolbar(t, &state, cx, |this: &mut Self, a, window, cx| {
@@ -2204,11 +2349,6 @@ impl ConsoleApp {
     fn on_toolbar(&mut self, a: toolbar::Action, window: &mut Window, cx: &mut Context<Self>) {
         use toolbar::Action as A;
         self.pop = None;
-        if !toolbar::is_native(a) {
-            // The screen is not native yet: open the web UI.
-            cx.open_url(&sendbox::browser_url(&self.ep));
-            return;
-        }
         match a {
             A::Advisor => {
                 let current = self
@@ -2240,8 +2380,20 @@ impl ConsoleApp {
                     hosts.update(cx, |h, cx| h.open_manager(cx));
                 }
             }
+            A::ViewTerminals | A::ViewFlow => {
+                self.close_focus(window, cx);
+                self.view = if a == A::ViewFlow {
+                    ViewMode::Flow
+                } else {
+                    ViewMode::Terminals
+                };
+                self.flipped.clear();
+                self.save_view();
+            }
+            A::GroupByHost => self.group_by_host(cx),
             A::FitAll => self.fit_all(cx),
             A::AutoLayout => {
+                self.lanes = None;
                 let ws: Vec<String> = self
                     .console
                     .workers
@@ -2289,8 +2441,7 @@ impl ConsoleApp {
                 self.theme_dark = None;
                 restore::save_theme(&mut self.store, self.theme_mode);
             }
-            // Version: never stale here. Terminals: the only native view yet.
-            _ => return,
+            A::Version => return,
         }
         cx.notify();
     }
@@ -2418,7 +2569,11 @@ impl Render for ConsoleApp {
             .bg(t.bg)
             .text_color(t.ink)
             .font_family(".SystemUIFont")
-            .child(top);
+            .child(top)
+            .when(
+                self.view == ViewMode::Flow && self.focus.is_none(),
+                |root| root.child(kpis::kpi_strip(&self.console, flow::now_ms(), &self.theme)),
+            );
         let main: gpui::AnyElement = if let Some(f) = self.focus.clone() {
             let id = f.read(cx).id.clone();
             self.render_focus(&id, f, cx)

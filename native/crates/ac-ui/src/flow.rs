@@ -694,22 +694,31 @@ fn bar_color(c: BarCell, t: &Theme) -> Hsla {
 /// Render one box of the Flow view. `id` must be unique for the box. `advisor` picks the
 /// 520 px width (advisor and reviewer boxes). The box scrolls when it is longer than 460 px.
 /// Each step shows the hover card ("Actions in this step") as a tooltip.
-pub fn flow_box(model: &BoxModel, t: &Theme, id: &str, wide: bool) -> impl IntoElement + use<> {
+pub fn flow_box(
+    model: &BoxModel,
+    t: &Theme,
+    id: &str,
+    wide: bool,
+    zoom: f32,
+) -> impl IntoElement + use<> {
+    let scaled = |n| px(n * zoom);
     let width = if wide { FLOW_ADV_W } else { FLOW_W };
     let base = div()
         .id(SharedString::from(format!("flow-{id}")))
-        .mx(px(8.))
-        .mb(px(8.))
-        .w(px(width))
-        .max_h(px(FLOW_MAX_H))
+        .mx(scaled(8.))
+        .mb(scaled(8.))
+        .flex_1()
+        .min_h_0()
+        .max_w(scaled(width))
+        .max_h(scaled(FLOW_MAX_H))
         .overflow_y_scroll()
-        .text_size(px(16.))
+        .text_size(scaled(16.))
         .text_color(t.ink);
     match model {
-        BoxModel::Reviewer { title } => base.child(empty_el(title, REVIEWER_LINE, t)),
-        BoxModel::Empty { title } => base.child(empty_el(title, EMPTY_LINE, t)),
+        BoxModel::Reviewer { title } => base.child(empty_el(title, REVIEWER_LINE, t, zoom)),
+        BoxModel::Empty { title } => base.child(empty_el(title, EMPTY_LINE, t, zoom)),
         BoxModel::Advisor { tiles, events } => {
-            let mut grid = div().flex().gap(px(8.)).mt(px(2.)).mb(px(10.));
+            let mut grid = div().flex().gap(scaled(8.)).mt(scaled(2.)).mb(scaled(10.));
             for k in tiles {
                 let bg = if k.warn {
                     t.warn.opacity(0.14)
@@ -719,19 +728,19 @@ pub fn flow_box(model: &BoxModel, t: &Theme, id: &str, wide: bool) -> impl IntoE
                 grid = grid.child(
                     div()
                         .flex_1()
-                        .rounded(px(8.))
-                        .px(px(10.))
-                        .py(px(8.))
+                        .rounded(scaled(8.))
+                        .px(scaled(10.))
+                        .py(scaled(8.))
                         .bg(bg)
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(scaled(11.))
                                 .text_color(t.muted)
                                 .child(k.label.to_uppercase()),
                         )
                         .child(
                             div()
-                                .text_size(px(24.))
+                                .text_size(scaled(24.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(if k.warn { t.warn } else { t.ink })
                                 .child(k.value.clone()),
@@ -746,9 +755,9 @@ pub fn flow_box(model: &BoxModel, t: &Theme, id: &str, wide: bool) -> impl IntoE
                 ev = ev.child(
                     div()
                         .flex()
-                        .gap(px(8.))
-                        .py(px(3.))
-                        .text_size(px(14.))
+                        .gap(scaled(8.))
+                        .py(scaled(3.))
+                        .text_size(scaled(14.))
                         .border_b_1()
                         .border_color(t.line)
                         .child(div().flex_none().text_color(t.muted).child(time.clone()))
@@ -764,40 +773,40 @@ pub fn flow_box(model: &BoxModel, t: &Theme, id: &str, wide: bool) -> impl IntoE
             rows,
             prompt_note,
         } => {
-            let mut cells = div().flex_1().flex().gap(px(3.));
+            let mut cells = div().flex_1().flex().gap(scaled(3.));
             for c in bar {
                 cells = cells.child(
                     div()
                         .flex_1()
-                        .h(px(8.))
-                        .rounded(px(4.))
+                        .h(scaled(8.))
+                        .rounded(scaled(4.))
                         .bg(bar_color(*c, t)),
                 );
             }
             let head = div()
                 .flex()
                 .items_center()
-                .gap(px(10.))
+                .gap(scaled(10.))
                 .text_color(t.muted)
-                .text_size(px(13.))
-                .mt(px(2.))
-                .mb(px(8.))
+                .text_size(scaled(13.))
+                .mt(scaled(2.))
+                .mb(scaled(8.))
                 .child(format!("{done} of {total} steps"))
                 .child(cells);
             let mut out = base.child(head);
             let last = rows.len().saturating_sub(1);
             for (i, r) in rows.iter().enumerate() {
-                out = out.child(step_row(id, i, i == last, r, t));
+                out = out.child(step_row(id, i, i == last, r, t, zoom));
                 if let Some(l) = &r.live {
-                    out = out.child(live_el(l, t));
+                    out = out.child(live_el(l, t, zoom));
                 }
             }
             if *prompt_note {
                 out = out.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(scaled(12.))
                         .text_color(t.muted)
-                        .mt(px(6.))
+                        .mt(scaled(6.))
                         .child(PROMPT_NOTE),
                 );
             }
@@ -806,18 +815,19 @@ pub fn flow_box(model: &BoxModel, t: &Theme, id: &str, wide: bool) -> impl IntoE
     }
 }
 
-fn empty_el(title: &str, line: &str, t: &Theme) -> gpui::Div {
+fn empty_el(title: &str, line: &str, t: &Theme, zoom: f32) -> gpui::Div {
+    let scaled = |n| px(n * zoom);
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .px(px(8.))
-        .py(px(16.))
-        .text_size(px(14.))
+        .gap(scaled(6.))
+        .px(scaled(8.))
+        .py(scaled(16.))
+        .text_size(scaled(14.))
         .text_color(t.muted)
         .child(
             div()
-                .text_size(px(16.))
+                .text_size(scaled(16.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(t.ink)
                 .child(title.to_string()),
@@ -825,7 +835,16 @@ fn empty_el(title: &str, line: &str, t: &Theme) -> gpui::Div {
         .child(line.to_string())
 }
 
-fn step_row(id: &str, i: usize, last: bool, r: &Row, t: &Theme) -> impl IntoElement + use<> {
+fn step_row(
+    id: &str,
+    i: usize,
+    last: bool,
+    r: &Row,
+    t: &Theme,
+    zoom: f32,
+) -> impl IntoElement + use<> {
+    let scaled = |n| px(n * zoom);
+    let theme = *t;
     let card = r.card.clone();
     let hover_bg = t.accent.opacity(0.10);
     let mut text = div()
@@ -848,7 +867,7 @@ fn step_row(id: &str, i: usize, last: bool, r: &Row, t: &Theme) -> impl IntoElem
     if let Some(n) = &r.note {
         text = text.child(
             div()
-                .text_size(px(13.))
+                .text_size(scaled(13.))
                 .text_color(t.muted)
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -860,18 +879,18 @@ fn step_row(id: &str, i: usize, last: bool, r: &Row, t: &Theme) -> impl IntoElem
         .id(SharedString::from(format!("fs-{id}-{i}")))
         .relative()
         .flex()
-        .gap(px(10.))
+        .gap(scaled(10.))
         .items_start()
-        .px(px(6.))
-        .py(px(5.))
-        .rounded(px(7.))
+        .px(scaled(6.))
+        .py(scaled(5.))
+        .rounded(scaled(7.))
         .hover(move |s| s.bg(hover_bg))
-        .child(marker_el(r.marker, 24., 13., t))
+        .child(marker_el(r.marker, 24. * zoom, 13. * zoom, t))
         .child(text)
         .child(
             div()
                 .flex_none()
-                .text_size(px(13.))
+                .text_size(scaled(13.))
                 .text_color(t.muted)
                 .child(r.dur.clone()),
         );
@@ -884,33 +903,31 @@ fn step_row(id: &str, i: usize, last: bool, r: &Row, t: &Theme) -> impl IntoElem
         row = row.child(
             div()
                 .absolute()
-                .left(px(17.))
-                .top(px(30.))
-                .bottom(px(-6.))
-                .w(px(2.))
+                .left(scaled(17.))
+                .top(scaled(30.))
+                .bottom(scaled(-6.))
+                .w(scaled(2.))
                 .bg(line),
         );
     }
     row.tooltip(move |_, cx| {
         let card = card.clone();
-        AnyView::from(cx.new(|_| StepCardView {
-            card,
-            theme: crate::theme::dark(),
-        }))
+        AnyView::from(cx.new(|_| StepCardView { card, theme }))
     })
 }
 
-fn live_el(l: &Live, t: &Theme) -> impl IntoElement + use<> {
+fn live_el(l: &Live, t: &Theme, zoom: f32) -> impl IntoElement + use<> {
+    let scaled = |n| px(n * zoom);
     let base = div()
         .flex()
-        .gap(px(4.))
-        .ml(px(40.))
-        .mb(px(4.))
-        .pl(px(10.))
-        .border_l(px(3.))
+        .gap(scaled(4.))
+        .ml(scaled(40.))
+        .mb(scaled(4.))
+        .pl(scaled(10.))
+        .border_l(scaled(3.))
         .border_color(t.run.opacity(0.6))
         .font_family("monospace")
-        .text_size(px(13.))
+        .text_size(scaled(13.))
         .text_color(t.muted)
         .overflow_hidden()
         .whitespace_nowrap();

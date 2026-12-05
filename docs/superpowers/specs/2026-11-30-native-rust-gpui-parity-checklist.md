@@ -160,20 +160,20 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] J2. Steps from `TodoWrite` and `TaskCreate`/`TaskUpdate`.
 - [x] J3. With no checklist: one step for each prompt.
 - [~] J4. Each step: state (done ✓, running, next), time on the right, tool calls (✓ / ▶) and result on hover.
-  - Status 2026-12-02: `flow.rs` is not wired into the app; hover untested.
+  - Status 2026-12-05: Step rows and action tooltips wired in Flow. No recorded GUI test.
 - [~] J5. KPI strip and advisor box KPIs: agents running, steps done, needs you, longest step, finished. Hover shows the current step of each agent.
-  - Status 2026-12-02: `kpis.rs` is not wired into the app; hover untested.
+  - Status 2026-12-05: Canvas KPI strip and advisor KPI box wired. No recorded GUI test.
 - [~] J6. Global switch Terminals | Flow. Per-box ⇄ switch. The choice is saved on this client.
-  - Status 2026-12-02: the Map/Flow switch is not wired; the choice is not saved.
+  - Status 2026-12-05: Global and per-box view switches wired. Preferences persist in ui-state.json. No recorded GUI test.
 - [~] J7. Codex boxes and remote boxes show no steps (same as `0.7.0`).
-  - Status 2026-12-02: no code or test that skips steps for Codex or remote boxes.
+  - Status 2026-12-05: Flow displays the server step tracks. Linked sessions and shell boxes retain their cards or terminals. No recorded GUI test.
 
 ## K. Canvas and boxes (`web/canvas.ts`, `web/app.ts`, `web/lanes.ts`, `web/restore.ts`) — phase 1
 
 - [~] K1. Infinite canvas: pan, zoom (buttons and Ctrl+wheel), Fit All (`F`), Auto Layout.
   - Status 2026-12-04: Auto Layout, zoom buttons and minimap wired; no test of GUI behavior. `layout_requests_move_each_box` tests the move requests.
 - [~] K2. Group by Host: one lane for each host with a light frame. Boxes stay draggable.
-  - Status 2026-12-02: `lanes.rs` and the toggle are not wired into the app.
+  - Status 2026-12-05: Group by Host action and lane frames wired. Lane layout has unit tests. No recorded GUI test.
 - [~] K3. Box: title bar (drag to move, double-click to focus, Shift/Ctrl/Cmd+click to select), host badge, status, queued count.
   - Status 2026-12-02: no test or recorded check.
 - [~] K4. Box buttons: Focus ⤢, ⇄, More ⋯, purple ● port (drag to another box to connect), resize grip (double-click resets). Size is saved.

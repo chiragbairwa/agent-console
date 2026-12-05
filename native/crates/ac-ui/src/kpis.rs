@@ -331,6 +331,7 @@ pub fn kpi_strip(c: &Console, now: f64, t: &Theme) -> impl IntoElement + use<> {
         .bg(t.bg)
         .border_b_1()
         .border_color(t.line);
+    let theme = *t;
     for k in kpi_data(c, now) {
         let card = kpi_card(k.key, c, now);
         let border = if k.warn { t.warn.opacity(0.6) } else { t.line };
@@ -370,10 +371,7 @@ pub fn kpi_strip(c: &Console, now: f64, t: &Theme) -> impl IntoElement + use<> {
                 .child(value)
                 .tooltip(move |_, cx| {
                     let card = card.clone();
-                    AnyView::from(cx.new(|_| KpiCardView {
-                        card,
-                        theme: theme::dark(),
-                    }))
+                    AnyView::from(cx.new(|_| KpiCardView { card, theme }))
                 }),
         );
     }
