@@ -1,14 +1,14 @@
-# Handoff: Pending Native Work (2026-12-05)
+# Handoff: Pending Native Work (updated 2026-12-06)
 
-Use this file to continue the native Rust + GPUI app in a new agent session. It lists all the work that is still open after the session of 2026-12-05. Read it before you change code.
+Use this file to continue the native Rust + GPUI app. It records the verified parity milestone and the checks still open.
 
-## State at the start
+## Local branch and verification
 
-- Branch: `feat/native-wire-ui` at `274bd4b`. `native-gpui` has the same commit. Both are on `origin`.
+- The isolated-input milestone was `native-gpui` at `9973daa`, eight local commits ahead of `origin/native-gpui` when the checks finished. The local remote-tracking ref advanced to the separate CI fix `04fe7e4` before this handoff commit. This handoff update is local.
 - Work in the main checkout. Do not make a worktree.
-- Native version: `0.3.0` (`native/Cargo.toml`). No version step and no tag were made for the work of 2026-12-05.
-- Parity checklist: `docs/superpowers/specs/2026-11-30-native-rust-gpui-parity-checklist.md`, **124 done, 17 partly done, 1 not started** (142 items).
-- Test queue and bulk gate log: `docs/superpowers/plans/2026-12-05-native-test-queue.md` (rows 1–21, last gate 927 passed, 0 failed, 2 ignored).
+- The native version remains `0.3.0` in `native/Cargo.toml`. The next version and release tag are pending.
+- The [parity checklist](../specs/2026-11-30-native-rust-gpui-parity-checklist.md) has **130 done, 13 partly done, 0 not started** (143 items).
+- The [test queue and bulk gate log](2026-12-05-native-test-queue.md) runs through row 34. For rows 33–34, the locked release build, formatting, and Clippy passed. The workspace gate recorded **927 passed, 0 failed, 2 ignored**.
 - Phase 4 on-screen checks and their findings: `docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`.
 - Benchmark record (B6 closed): `docs/superpowers/plans/2026-11-30-native-core-phase2.md`.
 - Project rules: `AGENTS.md` (`CLAUDE.md` is a symlink to it). Native rules are in the section "Native app (Rust + GPUI)".
@@ -17,23 +17,23 @@ Use this file to continue the native Rust + GPUI app in a new agent session. It 
 ## Work that is done (do not repeat)
 
 - Phases 1–3 of `2026-12-05-native-completion-handoff.md`: modules A (except A13), B, C, D, E, F, G are done.
-- Phase 4 Xvfb checks: modules H, I, J, M are done. K and L are done except the items below.
-- K5 mouse reports, the phase 4 GUI fixes, the window frame on Linux.
+- Phase 4 Xvfb checks covered H, I, J, K, L and M. L12 remains open for a real SSH host.
+- K13 passed in the canvas terminal and in focus mode. A synthetic X11 XDND source delivered a file URI, and the raw PTY received the exact shell-quoted path, including the escaped apostrophe and trailing space. [Raw captures, XDND logs, fixture, and checksums](../evidence/2026-12-06-native-input/k13/README.md).
+- L5 passed in the focus terminal. xclip owned the clipboard, Ctrl+Shift+V delivered exact bytes with bracketed mode on and off, and both pastes and a separate keystroke advanced `lastUserInputAt`. [Raw captures, clipboard logs, and checksums](../evidence/2026-12-06-native-input/l5/README.md).
+- K5 mouse reports and the phase 4 GUI fixes passed. P5 Retry recovered from an occupied port in the original process on Xvfb. P6 verified the Linux icon sizes in the Debian package and the macOS iconset.
 - B6: the canvas repaints the boxes at most every 200 ms. Real display: 99.5 MB idle, 108.3 MB and 13.7 % CPU when six sessions stream. The Electrobun app took 341.5 MB idle, 422.0 MB and 79.8 % CPU (4 sessions).
 
 ## Pending work
 
 ### 1. User check of the window frame (first)
 
-The app draws its own frame on Linux (`ad451fc`, `native/crates/ac-ui/src/frame.rs`). Xvfb cannot show it, because GPUI keeps the desktop frame when no compositor runs. Ask the user to start `native/target/release/agent-console-desktop` on GNOME Wayland and check:
+P7 frame unit tests and forced-frame button rendering passed on Xvfb. The app draws its own Linux frame in `native/crates/ac-ui/src/frame.rs`. The following GNOME Wayland checks are pending:
 
 1. A drag on the empty part of the top bar moves the window.
 2. A double-click on the top bar maximizes and restores the window.
 3. Minimize, maximize (restore) and close work. Close keeps the app in the tray.
 4. Each edge and each corner resizes the window. The cursor changes on the edges.
 5. The shadow and the rounded corners show. They go away when the window is maximized or tiled.
-
-Fix what the user reports. Parity item P7 now lists these checks and stays open until the GNOME results are recorded.
 
 ### 2. Checks that need a real SSH host
 
@@ -49,35 +49,28 @@ Status 2026-12-06: the user deferred the real-host checks.
 | N6 | Remote spawn, stop, remove and restart. Remote dirs, branches and repos. |
 | N8 | Send to Host: preflight, git bundle, patch, brief, Extra folder by `rsync`, new host branch, step results. |
 
-### 3. Checks that need a real desktop session
+### 3. Desktop shell (part P)
 
-| Item | What to check |
-|---|---|
-| K13 | Drop a file on a terminal: the quoted path is typed. Xvfb has no drag source. |
-| L5 | Paste (Ctrl+Shift+V) is bracketed when the app asks for it, and it sends the typing signal. Xvfb has no clipboard owner. |
-
-### 4. Desktop shell (part P)
-
-| Item | Status | Work |
+| Item | Verified locally | Pending |
 |---|---|---|
-| P2 | Tray menu untested. | Test Open Agent Console, Open in Browser, Retry, Quit (Sessions Keep Running). Closing the window keeps the tray. |
-| P3 | Untested. Unix only. | A second start brings the first window to the front (`desktop.sock`). Note: the Electrobun app uses the same socket name. |
-| P5 | No error page. Retry is only in the tray. | Show an error page with Retry when the server does not start. |
-| P6 | No 256 and 512 px icons, no macOS iconset. | Add the icons and the iconset. |
+| P2 | All four tray actions passed with private D-Bus and Xvfb. Closing the window kept the process and server alive. Quit left the fake advisor's tmux session running. | macOS and Windows tray checks. |
+| P3 | X11 captured activation of the original window. After close, a second launch reopened it in the original process. Electrobun shares the Unix socket name `desktop.sock`. | Wayland and macOS focus checks. |
 
-### 5. Packaging and release (part Q, and A13)
+### 4. Packaging and release (part Q and A13)
 
-| Item | Status | Work |
+| Item | Current status | Pending |
 |---|---|---|
-| Q1 | `native/scripts/package-linux.sh` builds the deb and the AppImage. `verify-linux-packages.sh` passed 13 of 13 locally. | Build and check both in the release workflow. |
-| Q2 | Not started. | macOS `.dmg` (arm64) and CLI archives for darwin-arm64 and darwin-x64. |
-| Q3 | No `.msi`. | Windows `.msi`. Workers through WSL or a remote host. |
-| Q4 | `package-linux.sh` writes `SHA256SUMS`. | Use it in the release workflow. |
-| Q5 | Notes are `native-vX.Y.Z.md`. | Release notes in `release-notes/vX.Y.Z.md`. |
-| Q6 | `release.yml` still uses Bun; `build-web.sh` needs Bun. | Remove Bun and Electrobun from the release workflow. |
-| A13 | Linux done. | One executable for macOS and for Windows; manual check on each OS. |
+| Q1 | The native release workflow builds, verifies, and stages the Debian package and AppImage. Its Linux steps passed all 13 package checks locally. | GitHub-hosted Linux release job. |
+| Q2 | The workflow defines an ad hoc signed arm64 DMG and arm64 and x64 Darwin CLI archives. Local checks covered bundle staging with stand-ins for Apple tools and archive extraction with a Linux fixture. | Hosted macOS jobs and validation of all three outputs, Finder launch, Gatekeeper, Developer ID signing, and notarization. |
+| Q3 | The workflow defines an unsigned x64 MSI with WiX and a payload extraction smoke test. Linux `wixl` built a fixture MSI and `msiextract` recovered its payload byte for byte. | Hosted Windows WiX build and extraction, interactive install, Start menu launch, uninstall, and tmux and worker behavior on Windows. |
+| Q4 | Complete. The native workflow generates and verifies one `SHA256SUMS` manifest. The exact step passed locally for the Debian package, AppImage, and combined Linux tarball. | Hosted execution with the staged release assets. |
+| Q5 | The native workflow reads `native/release-notes/native-vX.Y.Z.md` and validates the tagged version. Top-level `release-notes/` belongs to the legacy release. | The deferred native version step, release notes, and annotated tag. |
+| Q6 | Complete. The native release workflow uses Cargo, checked-in browser assets, and Python for the Linux package smoke test. The separate legacy `.github/workflows/release.yml` still builds the Bun and Electrobun app. | |
+| A13 | Linux `--help` checks passed for the combined desktop executable and standalone CLI. | Hosted macOS and Windows builds and manual desktop checks. |
 
-### 6. Native release step (needs the user's approval)
+The branch CI workflow in `.github/workflows/native.yml` runs the Rust checks for `native-gpui`. The separate `.github/workflows/native-release.yml` runs on `native-v*` tags and creates a prerelease. Hosted Linux, macOS, and Windows verification of the current local work is still pending.
+
+### 5. Native release step (needs the user's approval)
 
 The work since `native-v0.3.0` has new behaviour (feat). The native rules in `AGENTS.md` ask for a MINOR step: `0.3.0` → `0.4.0` in `native/Cargo.toml`, the commit `chore(native): release native-v0.4.0`, the tag `native-v0.4.0`, and `native/release-notes/native-v0.4.0.md`. The user said "do not change versions" for this work, so ask before you do it.
 
@@ -121,5 +114,5 @@ The isolated benchmark reports idle and streaming PSS and CPU and runs the key-t
 - Use an isolated display for GUI checks. Open a window on the user's screen only when the user agrees.
 - Add one row for each item to the test queue. Mark a checklist item `[x]` only with a test or a recorded check, and update the header counts.
 - Commit one module at a time. Use `feat(native)`, `fix(native)`, `perf(native)`, `test(native)` or `docs(native)` with the parity item IDs, and write the body in Simplified Technical English.
-- Push and merge into `native-gpui` only with the user's approval (for this work the user approved pushes to `feat/native-wire-ui` and `native-gpui`).
+- The current handoff is local. Obtain the user's approval before pushing or merging.
 - Log each finished task in WorkBrain (`log` skill).
