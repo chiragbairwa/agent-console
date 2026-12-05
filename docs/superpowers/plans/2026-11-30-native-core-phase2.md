@@ -50,9 +50,11 @@
   - [x] Server routes (`ac-server/src/routes.rs`), `serve.rs`, `web_assets.rs`, `appwindow.rs`, `ac-server/tests/server.rs`: commit `7b75016` (server 84 tests).
   - [x] `ac-cli`: `cli.rs`, `lib.rs`, `open.rs`, `tests/appwindow.rs`: commit `7b75016`.
   - [x] Whole-batch review and native release (`native-v0.3.0`).
-- [ ] **B5 (contract):** run `tests/e2e.test.ts` and the native `ac-client` live tests against the Rust binary. The web UI works on the Rust server (manual check).
-  - Ready to start: B4 is committed.
+- [x] **B5 (contract):** run `tests/e2e.test.ts` and the native `ac-client` live tests against the Rust binary. The web UI works on the Rust server (manual check).
+  - Verified 2026-12-05 against freshly built Bun and Rust binaries. Each passed the shared e2e test (21 assertions) and both live-client tests. A headless Chromium check on Rust loaded the live advisor, opened Flow and showed both KPI presentations, matched the embedded version, and opened Import Running Sessions. The fixtures used a fake agent and a private tmux socket.
+  - Build with `bun run build` and, in `native/`, `cargo build --locked -p ac-cli -j 2`. In the repo root run `bun test tests/e2e.test.ts` for Bun, then repeat with `AC_TEST_SERVER_BIN` set to the absolute path of `native/target/debug/agent-console`. In `native/` run `AC_TEST_LIVE=1 cargo test -p ac-client --locked -j 2 --test live -- --ignored` with each binary selection.
+  - The tests establish the milestone's shared contract and web smoke. Findings #12–14 and the broader error comparison remain open.
 - [ ] **B6 (switch):** the native app starts the Rust core in its own process (spec section 4). Measure phase 2 targets (120 MB, 15% CPU at 6 workers).
-  - Blocked by: B5.
+  - Core integration findings #2, #6, #8, #10 and #11 still need fixes before switching.
 
 Each batch ends with a whole-batch review and a native release (`native-vX.Y.0`).

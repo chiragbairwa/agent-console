@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-02** (at `native-v0.3.0`; each item checked against the Rust code and tests): **63 done, 75 partly done, 4 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring and B5 contract checks): **64 done, 74 partly done, 4 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The native app still uses the Bun server. It uses the Rust core after batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -81,9 +81,9 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-02: review #12, #13, #14 open.
 - [x] C14. `/view/<hex>/<id>/<path>`: file viewer content on a separate sandbox origin.
 - [~] C15. Error codes and error texts stay the same (the web UI and the tests read them).
-  - Status 2026-12-02: no full comparison with the Bun error texts (B5).
-- [~] C16. One contract test suite runs against the Bun server and the Rust server.
-  - Status 2026-12-02: the shared contract suite does not run on the Rust server yet (B5).
+  - Status 2026-12-05: shared e2e asserts exact status and JSON for seven API errors against both binaries. The remaining error responses need comparison.
+- [x] C16. One contract test suite runs against the Bun server and the Rust server.
+  - Status 2026-12-05: Bun and Rust builds each pass `tests/e2e.test.ts` (21 assertions) and both live-client tests.
 
 ## D. Sessions, tmux and agents (`src/workers.ts`, `src/tmux.ts`, `src/pty.ts`, `src/agents/*`) — phase 2
 
