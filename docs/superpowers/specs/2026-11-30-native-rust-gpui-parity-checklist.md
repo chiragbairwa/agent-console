@@ -16,7 +16,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 **Status 2026-12-02** (at `native-v0.3.0`; each item checked against the Rust code and tests): **63 done, 75 partly done, 4 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The native app still uses the Bun server. It uses the Rust core after batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
-- The `ac-ui` modules `toolbar`, `dialogs`, `add_worker`, `files_view`, `hosts_ui`, `lanes`, `flow`, `kpis` and `restore` have code and tests, but the app does not use them yet. Their items are `[~]` ("not wired").
+- The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
 - Open review findings: `docs/superpowers/reviews/2026-12-02-codex-phase2-b1-b4.md`.
 
 ---
@@ -171,7 +171,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 ## K. Canvas and boxes (`web/canvas.ts`, `web/app.ts`, `web/lanes.ts`, `web/restore.ts`) — phase 1
 
 - [~] K1. Infinite canvas: pan, zoom (buttons and Ctrl+wheel), Fit All (`F`), Auto Layout.
-  - Status 2026-12-02: Auto Layout not wired; GUI untested.
+  - Status 2026-12-04: Auto Layout, zoom buttons and minimap wired; no test of GUI behavior. `layout_requests_move_each_box` tests the move requests.
 - [~] K2. Group by Host: one lane for each host with a light frame. Boxes stay draggable.
   - Status 2026-12-02: `lanes.rs` and the toggle are not wired into the app.
 - [~] K3. Box: title bar (drag to move, double-click to focus, Shift/Ctrl/Cmd+click to select), host badge, status, queued count.
@@ -187,7 +187,7 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [~] K10. Keys: `/` focuses the command bar, `A` selects all, `F` focuses one selected box or fits all, `1`–`9` focus a box, Esc clears.
   - Status 2026-12-02: keys handled in `canvas.rs`; no test or recorded check.
 - [~] K11. Select All, Clear Selection, Selection panel.
-  - Status 2026-12-02: no Clear Selection button; untested.
+  - Status 2026-12-04: Clear Selection wired; no test of GUI behavior.
 - [~] K12. Restore on start: pan/zoom, selection and the open focus terminal.
   - Status 2026-12-02: `restore.rs` is not wired into the app.
 - [ ] K13. Drop a file on a terminal: the path is typed (the file content is not read).
@@ -238,9 +238,9 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [ ] M7. Linked card: shows the latest messages from the transcript, polls the session status.
   - Status 2026-12-02: only a static "Linked session" text; no messages or status poll.
 - [~] M8. Theme: Auto, Light, Dark.
-  - Status 2026-12-02: the canvas uses `theme::dark()` only; no toggle.
+  - Status 2026-12-04: theme toggle and theme persistence wired; no test of GUI behavior.
 - [~] M9. Version in the header. "Reload for vX" when the client is older than the server.
-  - Status 2026-12-02: no "Reload for vX"; the version label is not wired.
+  - Status 2026-12-04: server version label wired; no test of GUI behavior. The label displays the server version directly, so no reload prompt is shown.
 - [x] M10. Server connection state (● live, ● offline) and auto reconnect.
 
 ## N. Remote hosts (`src/hosts.ts`, `src/ssh.ts`, `src/hostpool.ts`, `src/hostcheck.ts`, `src/sendtohost.ts`) — phase 2 core, phase 3 UI

@@ -4,7 +4,9 @@
 //! background to pan, the wheel zooms at the pointer (Ctrl + wheel over a
 //! terminal), double-click a title bar to open focus mode.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ac_client::model::{Changed, Console};
@@ -14,7 +16,7 @@ use async_channel::Sender;
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, ScrollDelta,
-    ScrollEvent, SharedString, Window, canvas, div, point, prelude::*, px,
+    ScrollEvent, SharedString, Window, WindowAppearance, canvas, div, point, prelude::*, px,
 };
 
 use crate::camera::{Box2, Camera, Pt};
@@ -22,10 +24,12 @@ use crate::input::{InputEvent, TextInput};
 use crate::links::{self, Curve, WireStyle};
 use crate::menus::{self, Action};
 use crate::needs::{self, NeedAction};
+use crate::restore::{self, FileStore};
 use crate::sendbox;
 use crate::term_view::{Fit, TermView, cell_width, line_height};
-use crate::theme::{self, Theme};
+use crate::theme::{self, Theme, ThemeMode};
 use crate::tiles::Visibility;
+use crate::toolbar::{self, ToolbarState, ViewMode};
 
 /// The terminal size of a box with no saved size (`BASE` in web/term.ts).
 pub const BASE: (u16, u16) = (120, 36);
@@ -207,6 +211,14 @@ pub struct ConsoleApp {
     talking: HashMap<String, Instant>,
     /// True while the animation loop runs.
     anim_on: bool,
+    /// The Theme button choice, and the system setting the theme was made for.
+    theme_mode: ThemeMode,
+    theme_dark: Option<bool>,
+    /// The saved UI choices (`ui-state.json`, like localStorage of the web UI).
+    store: FileStore,
+    /// The window position and size of the main area (canvas or focus view),
+    /// measured at the last paint: x, y, w, h.
+    area: Rc<Cell<(f32, f32, f32, f32)>>,
 }
 
 fn pt(p: Point<Pixels>) -> Pt {
@@ -243,6 +255,8 @@ impl ConsoleApp {
             }
         })
         .detach();
+        let store = FileStore::in_config_dir();
+        let theme_mode = restore::load_theme(&store);
         Self {
             console: Console::default(),
             cam: Camera::default(),
@@ -270,6 +284,10 @@ impl ConsoleApp {
             pulses: Vec::new(),
             talking: HashMap::new(),
             anim_on: false,
+            theme_mode,
+            theme_dark: None,
+            store,
+            area: Rc::new(Cell::new((0., TOP_H, 0., 0.))),
         }
     }
 
@@ -394,11 +412,13 @@ impl ConsoleApp {
         .detach();
     }
 
-    /// A window point as a canvas point (the canvas starts below the top bar).
-    fn canvas_pt(p: Pt) -> Pt {
+    /// A window point as a canvas point. The canvas starts below the top bar;
+    /// its place is measured at each paint, because the top bar can wrap.
+    fn canvas_pt(&self, p: Pt) -> Pt {
+        let (x, y, _, _) = self.area.get();
         Pt {
-            x: p.x,
-            y: p.y - TOP_H,
+            x: p.x - x,
+            y: p.y - y,
         }
     }
 
@@ -523,7 +543,7 @@ impl ConsoleApp {
     fn on_bg_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pop = None;
         self.last_error = None;
-        let p = Self::canvas_pt(pt(e.position));
+        let p = self.canvas_pt(pt(e.position));
         let curves = self.wire_curves();
         let keyed: Vec<(String, Curve)> = curves
             .iter()
@@ -555,6 +575,7 @@ impl ConsoleApp {
     }
 
     fn on_move(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let cp = self.canvas_pt(pt(e.position));
         let Some(d) = &mut self.drag else { return };
         if e.pressed_button != Some(MouseButton::Left) {
             return;
@@ -563,7 +584,7 @@ impl ConsoleApp {
         let z = self.cam.zoom;
         match d {
             Drag::Connect { to, .. } => {
-                *to = Self::canvas_pt(p);
+                *to = cp;
             }
             Drag::Pan { start, orig } => {
                 self.cam.x = orig.x + (p.x - start.x);
@@ -613,7 +634,7 @@ impl ConsoleApp {
     fn on_up(&mut self, e: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         match self.drag.take() {
             Some(Drag::Connect { from, .. }) => {
-                let world = self.cam.screen_to_world(Self::canvas_pt(pt(e.position)));
+                let world = self.cam.screen_to_world(self.canvas_pt(pt(e.position)));
                 if let Some(to) = links::drop_target(&self.boxes(), &from, world) {
                     let (path, body) = links::connect_body(&from, &to);
                     self.post(path, body);
@@ -661,14 +682,8 @@ impl ConsoleApp {
         }
         // Up (positive) zooms in, as the web canvas (deltaY < 0).
         let f = if dy > 0. { 1.1 } else { 1. / 1.1 };
-        let p = pt(e.position);
-        self.cam.zoom_at(
-            Pt {
-                x: p.x,
-                y: p.y - TOP_H,
-            },
-            f,
-        );
+        let p = self.canvas_pt(pt(e.position));
+        self.cam.zoom_at(p, f);
         cx.notify();
     }
 
@@ -1044,7 +1059,7 @@ impl ConsoleApp {
                     this.pop = None;
                     this.drag = Some(Drag::Connect {
                         from: id.clone(),
-                        to: Self::canvas_pt(pt(e.position)),
+                        to: this.canvas_pt(pt(e.position)),
                     });
                     cx.notify();
                 }),
@@ -1545,7 +1560,8 @@ impl ConsoleApp {
     /// above the strip, left of the details panel when it is open.
     fn focus_fit(&self) -> Fit {
         Fit::Window {
-            top: TOP_H + 36. + 30. + CMD_H,
+            // The measured top bar, the focus header (36), the strip (30), the command bar.
+            top: self.area.get().1 + 36. + 30. + CMD_H,
             right: ASIDE_W + if self.show_details { 320. } else { 0. },
         }
     }
@@ -1569,6 +1585,7 @@ impl ConsoleApp {
             .collect();
         let wires = self.wire_layer();
         let pop = self.render_pop(cx);
+        let overlays = self.render_overlays(cx);
         let err = self.last_error.clone();
         let empty = workers.is_empty();
         let t = &self.theme;
@@ -1585,6 +1602,7 @@ impl ConsoleApp {
             .child(wires)
             .children(boxes)
             .children(ports)
+            .children(overlays)
             .children(pop)
             .children(err.map(|e| {
                 div()
@@ -1852,78 +1870,158 @@ impl ConsoleApp {
             .into_any_element()
     }
 
+    /// The top bar of web/index.html (`toolbar::toolbar`), with Open in Browser at the end.
     fn render_top(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = &self.theme;
-        let (dot, label) = match self.conn {
-            ConnState::Up => (t.ok, "● live"),
-            ConnState::Reconnecting => (t.warn, "● offline"),
+        let version = match self.console.version.as_deref() {
+            // The app shows the server's web version, so the label is never stale.
+            Some(v) => toolbar::version_label(v, Some(v)),
+            None => toolbar::VersionLabel {
+                text: String::new(),
+                stale: false,
+                title: String::new(),
+            },
         };
-        let ver = self
+        let state = ToolbarState {
+            version,
+            live: self.conn == ConnState::Up,
+            view: ViewMode::Terminals,
+            show_advisor: self.console.workers.contains_key("advisor"),
+            theme: self.theme_mode,
+            group_on: false,
+        };
+        let url = sendbox::browser_url(&self.ep);
+        toolbar::toolbar(t, &state, cx, |this: &mut Self, a, window, cx| {
+            this.on_toolbar(a, window, cx)
+        })
+        .child(
+            div()
+                .id("browser")
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(t.line)
+                .cursor_pointer()
+                .child("Open in Browser")
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+        )
+    }
+
+    /// A click in the top bar, the zoom control or on the version label.
+    fn on_toolbar(&mut self, a: toolbar::Action, _: &mut Window, cx: &mut Context<Self>) {
+        use toolbar::Action as A;
+        self.pop = None;
+        if !toolbar::is_native(a) {
+            // The screen is not native yet: open the web UI.
+            cx.open_url(&sendbox::browser_url(&self.ep));
+            return;
+        }
+        match a {
+            A::FitAll => self.fit_all(cx),
+            A::AutoLayout => {
+                let ws: Vec<String> = self
+                    .console
+                    .workers
+                    .values()
+                    .filter(|w| w.role == ac_client::Role::Worker)
+                    .map(|w| w.id.clone())
+                    .collect();
+                let adv = self.console.workers.contains_key("advisor");
+                for (path, body) in toolbar::layout_requests(&ws, adv) {
+                    self.post(path, body);
+                }
+                // Fit after the server moved the boxes (web: setTimeout 300 ms).
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(300))
+                        .await;
+                    let _ = this.update(cx, |this, cx| this.fit_all(cx));
+                })
+                .detach();
+            }
+            A::SelectAll => {
+                self.sel = self
+                    .console
+                    .workers
+                    .values()
+                    .filter(|w| w.role == ac_client::Role::Worker)
+                    .map(|w| w.id.clone())
+                    .collect();
+            }
+            A::ClearSelection => self.sel.clear(),
+            A::ZoomIn | A::ZoomOut => {
+                let f = if a == A::ZoomIn {
+                    toolbar::ZOOM_STEP
+                } else {
+                    1. / toolbar::ZOOM_STEP
+                };
+                let c = Pt {
+                    x: self.viewport.0 / 2.,
+                    y: self.viewport.1 / 2.,
+                };
+                self.cam.zoom_at(c, f);
+            }
+            A::Theme => {
+                self.theme_mode = self.theme_mode.next();
+                self.theme_dark = None;
+                restore::save_theme(&mut self.store, self.theme_mode);
+            }
+            // Version: never stale here. Terminals: the only native view yet.
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    /// The minimap (bottom left) and the zoom control (bottom right) of the canvas.
+    fn render_overlays(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let t = &self.theme;
+        let (vw, vh) = self.viewport;
+        let mut out = Vec::new();
+        let boxes: Vec<(Box2, ac_client::Status)> = self
             .console
-            .version
-            .clone()
-            .map(|v| format!("v{v}"))
-            .unwrap_or_default();
-        let needs = self.console.needs.len();
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .h(px(TOP_H))
-            .px_3()
-            .bg(t.panel)
-            .border_b_1()
-            .border_color(t.line)
-            .text_size(px(13.))
-            .child(
+            .workers
+            .values()
+            .map(|w| (self.rect(w), w.status))
+            .collect();
+        if let Some(m) = toolbar::mini_layout(&boxes, &self.cam, vw, vh) {
+            out.push(
                 div()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child("Agent Console"),
-            )
-            .child(div().text_color(t.muted).text_size(px(12.)).child(ver))
-            .child(div().text_color(dot).text_size(px(12.)).child(label))
-            .child(div().flex_1())
-            .when(needs > 0, |d| {
-                d.child(
-                    div()
-                        .px_2()
-                        .rounded_full()
-                        .bg(t.warn)
-                        .text_color(gpui::white())
-                        .child(format!("Needs You {needs}")),
-                )
-            })
-            .child({
-                let url = sendbox::browser_url(&self.ep);
-                div()
-                    .id("browser")
-                    .px_2()
-                    .py_1()
-                    .border_1()
-                    .border_color(t.line)
-                    .rounded(px(6.))
+                    .id("mini")
+                    .absolute()
+                    .left(px(12.))
+                    .bottom(px(12.))
                     .cursor_pointer()
-                    .child("Open in Browser")
-                    .on_click(move |_, _, cx| cx.open_url(&url))
-            })
-            .child(
-                div()
-                    .id("fit")
-                    .px_2()
-                    .py_1()
-                    .border_1()
-                    .border_color(t.line)
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .child("Fit All")
-                    .on_click(cx.listener(|this, _, _, cx| this.fit_all(cx))),
-            )
-            .child(
-                div()
-                    .text_color(t.muted)
-                    .text_size(px(12.))
-                    .child(format!("{}%", (self.cam.zoom * 100.).round())),
-            )
+                    .child(toolbar::minimap(t, &m))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let p = this.canvas_pt(pt(e.position));
+                            let (vw, vh) = this.viewport;
+                            let (x, y) = (p.x - 12., p.y - (vh - 12. - toolbar::MINI_H));
+                            this.cam = toolbar::mini_click(&m, x, y, &this.cam, vw, vh);
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        out.push(
+            div()
+                .absolute()
+                .right(px(12.))
+                .bottom(px(12.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(toolbar::zoom_control(
+                    t,
+                    self.cam.zoom,
+                    cx,
+                    |this: &mut Self, a, window, cx| this.on_toolbar(a, window, cx),
+                ))
+                .into_any_element(),
+        );
+        out
     }
 }
 
@@ -1936,11 +2034,24 @@ impl Focusable for ConsoleApp {
 impl Render for ConsoleApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::debug_render("canvas");
-        let vs = window.viewport_size();
-        self.viewport = (
-            f32::from(vs.width) - ASIDE_W,
-            f32::from(vs.height) - TOP_H - CMD_H,
+        let dark = matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
+        if self.theme_dark != Some(dark) {
+            self.theme_dark = Some(dark);
+            self.theme = self.theme_mode.resolve(dark);
+        }
+        let (_, _, aw, ah) = self.area.get();
+        self.viewport = if aw > 0. && ah > 0. {
+            (aw, ah)
+        } else {
+            let vs = window.viewport_size();
+            (
+                f32::from(vs.width) - ASIDE_W,
+                f32::from(vs.height) - TOP_H - CMD_H,
+            )
+        };
         self.cell_w = cell_width(TILE_FONT, window);
         if !self.fitted && !self.console.workers.is_empty() {
             self.fitted = true;
@@ -1948,6 +2059,12 @@ impl Render for ConsoleApp {
             self.cam = Camera::fit(&b, self.viewport.0, self.viewport.1);
         }
         self.update_tiles(cx);
+        if let Some(f) = &self.focus {
+            let fit = self.focus_fit();
+            if f.read(cx).fit() != fit {
+                f.update(cx, |f, _| f.set_fit(fit));
+            }
+        }
         let t = &self.theme;
         let top = self.render_top(cx);
         let root = div()
@@ -1968,13 +2085,44 @@ impl Render for ConsoleApp {
             self.render_canvas(cx)
         };
         let aside = self.render_aside(window, cx);
+        // Measure the main area at each paint. A new size or place renders again once.
+        let area = self.area.clone();
+        let me = cx.entity().downgrade();
+        let measure = canvas(
+            move |b, _, cx| {
+                let v = (
+                    f32::from(b.origin.x),
+                    f32::from(b.origin.y),
+                    f32::from(b.size.width),
+                    f32::from(b.size.height),
+                );
+                if area.get() != v {
+                    area.set(v);
+                    if let Some(me) = me.upgrade() {
+                        cx.defer(move |cx| me.update(cx, |_, cx| cx.notify()));
+                    }
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         let cmdbar = self.render_cmd(cx);
         root.child(
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(div().flex_1().min_w_0().flex().flex_col().child(main))
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(main)
+                        .child(measure),
+                )
                 .child(aside),
         )
         .child(cmdbar)

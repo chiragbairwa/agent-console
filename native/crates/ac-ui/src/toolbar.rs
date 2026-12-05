@@ -73,6 +73,22 @@ pub fn auto_layout(workers: &[String], has_advisor: bool) -> Vec<(String, i64, i
     out
 }
 
+/// The move request of each box for Auto Layout (`bLayout` in web/app.ts).
+pub fn layout_requests(workers: &[String], has_advisor: bool) -> Vec<(String, serde_json::Value)> {
+    auto_layout(workers, has_advisor)
+        .into_iter()
+        .map(|(id, x, y)| {
+            (
+                format!("/api/workers/{id}/move"),
+                serde_json::json!({ "x": x, "y": y }),
+            )
+        })
+        .collect()
+}
+
+/// The zoom factor of the `+` and `−` buttons (`zIn`, `zOut` in web/app.ts).
+pub const ZOOM_STEP: f32 = 1.15;
+
 // ---------- the minimap (web/canvas.ts, drawMini) ----------
 
 pub const MINI_W: f32 = 180.;
@@ -221,6 +237,19 @@ pub enum Action {
     ClearSelection,
     ZoomIn,
     ZoomOut,
+}
+
+/// True when the app has a native screen for the action. For the other actions
+/// the app opens the web UI in the browser.
+pub fn is_native(a: Action) -> bool {
+    !matches!(
+        a,
+        Action::ViewFlow
+            | Action::Advisor
+            | Action::Hosts
+            | Action::ImportSessions
+            | Action::GroupByHost
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
