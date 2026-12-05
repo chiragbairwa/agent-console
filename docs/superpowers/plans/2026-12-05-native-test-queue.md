@@ -35,6 +35,8 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 24 | 5 | P3 | Check the existing Unix second-launch handshake with the window visible and closed | `native/scripts/verify-desktop-shell.sh` | Xvfb captures `_NET_ACTIVE_WINDOW` for the original X11 window; a second launch also reopens it after close in the original process | pass | Focus behavior on Wayland and macOS is pending. |
 | 25 | 5 | P5 | Show the startup error and Retry in the window | `ac-ui/src/{canvas,main}.rs`, `native/scripts/verify-desktop-shell.sh` | An isolated port blocker causes a startup error. Clicking Retry after release starts the server in the original process. | pass | RED on the old executable. A test harness race reused the previous port file on relaunch. Removing the file before the new bind made both Retry paths pass together. |
 
+| 26 | 5 | P6 | Add 256 px and 512 px icons, add the macOS iconset, and install all three sizes in Linux packages | `ac-ui/assets/`, `native/scripts/{package-linux.sh,verify-icons.py,verify-linux-packages.sh}` | `verify-icons.py`, PNG decoding, and `dpkg-deb -c` | pass | Three native sizes, ten iconset entries, and three files in the built Debian package. macOS bundle conversion is part of Q2. |
+
 ## Bulk gate log
 
 | Date and time | Phase | Rows | fmt | clippy | cargo test (pass/fail/ignored) | bun test / typecheck | Duration |
