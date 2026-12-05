@@ -56,21 +56,32 @@ fn init_env() {
             // A fake `code` comes first on PATH, so open-editor never starts the real editor.
             let bin = d.path().join("fake-bin");
             std::fs::create_dir_all(&bin).unwrap();
-            let code = bin.join("code");
+            #[cfg(windows)]
             std::fs::write(
-                &code,
+                bin.join("code.cmd"),
                 format!(
-                    "#!/bin/sh\necho \"$@\" >> '{}'\n",
+                    "@echo off\r\n>>\"{}\" echo %~1\r\n",
                     d.path().join("code.log").display()
                 ),
             )
             .unwrap();
+            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
+                let code = bin.join("code");
+                std::fs::write(
+                    &code,
+                    format!(
+                        "#!/bin/sh\necho \"$@\" >> '{}'\n",
+                        d.path().join("code.log").display()
+                    ),
+                )
+                .unwrap();
                 std::fs::set_permissions(&code, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
-            let path = std::env::var("PATH").unwrap_or_default();
-            std::env::set_var("PATH", format!("{}:{path}", bin.display()));
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let paths = std::iter::once(bin).chain(std::env::split_paths(&path));
+            std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
             // The console sets AC_ID in a session. A session file of a managed process is skipped then.
             std::env::remove_var("AC_ID");
         }

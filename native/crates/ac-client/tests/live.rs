@@ -3,6 +3,8 @@
 //! Set `AC_TEST_SERVER_BIN` to the absolute path of a built Rust CLI to use that binary.
 //! Each test uses a free port, temporary config and a private tmux socket.
 
+#![cfg(unix)]
+
 use std::process::{Child, Command as Proc, Stdio};
 use std::time::{Duration, Instant};
 

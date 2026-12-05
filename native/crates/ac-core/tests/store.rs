@@ -1,6 +1,7 @@
 //! Port of `tests/store.test.ts`. Each test uses its own temp dir.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use ac_core::steps::{Source, Step, StepStatus, StepTrack};
@@ -85,15 +86,18 @@ fn load_config_keeps_a_fractional_hook_timeout_sec_review_16() {
 
 #[test]
 fn get_token_is_stable_and_the_file_is_mode_0600() {
-    let (d, store) = setup();
+    let (_d, store) = setup();
     let a = store.get_token();
     assert!(a.len() == 64 && a.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
     assert_eq!(store.get_token(), a);
-    let mode = std::fs::metadata(d.path().join("token"))
-        .unwrap()
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o777, 0o600);
+    #[cfg(unix)]
+    {
+        let mode = std::fs::metadata(_d.path().join("token"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
 }
 
 #[test]
@@ -119,9 +123,12 @@ fn rotate_token_fails_when_the_token_cannot_be_written() {
 fn rotate_token_writes_mode_0600_and_leaves_no_temp_file() {
     let (d, store) = setup();
     store.get_token();
+    #[cfg(unix)]
     let p = d.path().join("token");
+    #[cfg(unix)]
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
     store.rotate_token().unwrap();
+    #[cfg(unix)]
     assert_eq!(
         std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
         0o600
