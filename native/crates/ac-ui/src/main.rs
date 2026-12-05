@@ -43,6 +43,11 @@ fn open_window(cx: &mut App, app: &Entity<ConsoleApp>) -> Option<WindowHandle<Co
                     title: Some("Agent Console".into()),
                     ..Default::default()
                 }),
+                // On Linux the app draws its own frame, title bar and window buttons (GNOME on
+                // Wayland draws none). GPUI keeps the desktop frame when it cannot draw one, for
+                // example on X11 with no compositor.
+                #[cfg(target_os = "linux")]
+                window_decorations: Some(gpui::WindowDecorations::Client),
                 ..Default::default()
             },
             move |window, cx| {
