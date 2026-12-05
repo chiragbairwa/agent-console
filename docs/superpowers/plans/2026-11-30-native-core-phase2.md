@@ -71,6 +71,7 @@
 
   - Xvfb has no GPU, so the frames probably use a software path. The CPU and memory numbers can be higher than on a real display. A check on a real display is necessary before the targets are judged. B6 stays open for the two missed targets.
   - 2026-12-05 real display (`REAL=1 bench-linux.sh`, GNOME Wayland 1920x1080 with the GPU, same executable, 6 sessions, 6 attachments): idle PSS 131.9 MB (137.3 MB with the tmux clients), idle CPU 0.0 %; streaming PSS 141.4 MB, streaming CPU 26.0 %. Xvfb inflated both numbers. Both targets are still missed, by about 12 MB and 11 points. The streaming load (about 20 lines a second in each of six sessions) is heavy. Decide the target or reduce the redraw cost. Latency was not measured on the real display (XTest keys could reach another window).
+  - 2026-12-05 after the shared box repaint (the canvas repaints the boxes with new output together, at most once in 100 ms; focus mode stays immediate): real display idle PSS 99.5 MB (104.9 MB with the tmux clients), idle CPU 0.0 %; streaming PSS 108.9 MB, streaming CPU 18.3 %. Memory now meets the 120 MB target. Streaming CPU is 3.3 points over the 15 % target at a heavy load (about 20 lines a second in each of six sessions). Evidence: `native/target/parity-evidence/2026-12-05/bench-real-2/` and the test queue row 19.
   - Still open: local packaging verification and the six-worker performance targets.
 
 Each batch ends with a whole-batch review and a native release (`native-vX.Y.0`).
