@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **129 done, 14 partly done, 0 not started** (143 items).
+**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **130 done, 13 partly done, 0 not started** (143 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -190,8 +190,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: Xvfb GUI check passed (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 - [x] K12. Restore on start: pan/zoom, selection and the open focus terminal.
   - Status 2026-12-05: Xvfb GUI check passed: pan, zoom, selection and focus come back after a restart (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
-- [~] K13. Drop a file on a terminal: the path is typed (the file content is not read).
-  - Status 2026-12-05: not checked: Xvfb has no drag source. Unit tests cover the path text (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
+- [x] K13. Drop a file on a terminal: the path is typed (the file content is not read).
+  - Status 2026-12-06: an XDND file source on Xvfb delivered the exact quoted UTF-8 path with a trailing space to the fake PTY in a canvas tile and in focus mode. [Evidence](../evidence/2026-12-06-native-input/k13/README.md).
 - [x] K14. Two clients on one box: the last client that fits the terminal sets the size.
   - Status 2026-12-05: Xvfb check passed with a second `/ws/term` client: the last client sets the size (`docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`).
 
