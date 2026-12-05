@@ -2,7 +2,8 @@
 //! The `filterDocs` and `age` tests belong to `web/viewer.ts` and are not part of this module.
 
 use ac_core::viewer::{
-    DocResponse, VIEW_HEADERS, doc_response, list_local_docs, markdown_page, read_local_doc,
+    DocResponse, VIEW_HEADERS, doc_response, list_local_docs, locale_cmp, markdown_page,
+    read_local_doc,
 };
 use std::fs;
 use std::path::Path;
@@ -204,4 +205,34 @@ fn bare_urls_become_links_but_not_in_code() {
         "{html}"
     );
     assert!(html.contains("<code>https://x.io</code>"), "{html}");
+}
+
+/// Review #18: files with the same time sort like `localeCompare`, not by byte order.
+#[test]
+fn docs_with_the_same_time_sort_like_locale_compare() {
+    let t = tempfile::tempdir().unwrap();
+    let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    for name in ["b.md", "C.md", "a.md", "A.md"] {
+        let p = t.path().join(name);
+        fs::write(&p, "x").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+    let l = list_local_docs(t.path());
+    let names: Vec<&str> = l.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(names, ["a.md", "A.md", "b.md", "C.md"]);
+    assert!(!l.truncated);
+}
+
+#[test]
+fn locale_cmp_puts_case_second_and_lowercase_first() {
+    use std::cmp::Ordering::*;
+    assert_eq!(locale_cmp("a", "B"), Less);
+    assert_eq!(locale_cmp("a", "A"), Less);
+    assert_eq!(locale_cmp("Zeta", "alpha"), Greater);
+    assert_eq!(locale_cmp("x", "x"), Equal);
 }

@@ -13,12 +13,16 @@ use std::time::Duration;
 use ac_core::tmux::CaptureOpts;
 use ac_core::workers::{Registry, session_name};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
+use tokio::sync::mpsc::error::TrySendError;
 
 /// Clear the screen and move the cursor home.
 const CLEAR: &str = "\x1b[2J\x1b[H";
 /// The text a viewer gets when the attach ends.
 const DETACHED: &str = "\r\n\x1b[2m[session detached]\x1b[0m\r\n";
+/// The queue of one viewer, in messages (each output chunk is at most 8 KiB). A viewer with a
+/// full queue is dropped: its stream ends, so it connects again and gets a fresh screen (review #7).
+pub const VIEWER_QUEUE: usize = 512;
 
 /// One message for a viewer. The server sends `Bytes` as a binary frame and `Text` as a text frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +39,7 @@ pub enum SinkMsg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SinkId(pub u64);
 
-type Sinks = Vec<(SinkId, UnboundedSender<SinkMsg>)>;
+type Sinks = Vec<(SinkId, Sender<SinkMsg>)>;
 
 struct Entry {
     sinks: Arc<Mutex<Sinks>>,
@@ -81,7 +85,9 @@ impl PtyHub {
     }
 
     /// Add a viewer. The first viewer starts the attach. A later viewer gets the current screen.
-    pub async fn subscribe(&self, id: &str, sink: UnboundedSender<SinkMsg>) -> SinkId {
+    /// Make `sink` with `tokio::sync::mpsc::channel(VIEWER_QUEUE)`. The bound limits the memory
+    /// of a slow viewer.
+    pub async fn subscribe(&self, id: &str, sink: Sender<SinkMsg>) -> SinkId {
         let sid = SinkId(self.i.next.fetch_add(1, Ordering::Relaxed));
         let entry = {
             // Keep lookup and insertion in one critical section. No await is needed
@@ -117,12 +123,12 @@ impl PtyHub {
             .get(id)
             .is_some_and(|current| Arc::ptr_eq(current, &entry))
         {
-            let _ = sink.send(SinkMsg::Close);
+            let _ = sink.try_send(SinkMsg::Close);
             return sid;
         }
         let mut sinks = entry.sinks.lock().unwrap();
         if sink
-            .send(SinkMsg::Text(format!(
+            .try_send(SinkMsg::Text(format!(
                 "{CLEAR}{}",
                 snap.replace('\n', "\r\n")
             )))
@@ -139,11 +145,11 @@ impl PtyHub {
         entries: &mut HashMap<String, Arc<Entry>>,
         id: &str,
         sid: SinkId,
-        sink: UnboundedSender<SinkMsg>,
+        sink: Sender<SinkMsg>,
     ) {
-        let fail = |sink: &UnboundedSender<SinkMsg>| {
-            let _ = sink.send(SinkMsg::Text(DETACHED.into()));
-            let _ = sink.send(SinkMsg::Close);
+        let fail = |sink: &Sender<SinkMsg>| {
+            let _ = sink.try_send(SinkMsg::Text(DETACHED.into()));
+            let _ = sink.try_send(SinkMsg::Close);
         };
         // Resolve the command first: an unknown host fails here, before a terminal exists.
         let argv = match self.i.reg.tmux_of(id) {
@@ -186,17 +192,41 @@ impl PtyHub {
         });
         entries.insert(id.to_string(), entry.clone());
 
-        // Reader thread: read the terminal and send the bytes to every sink.
+        // Reader thread: read the terminal and send the bytes to every sink. A sink that is full
+        // or closed leaves the list, so one slow viewer never blocks the others.
         let (done_tx, done_rx) = mpsc::channel::<()>();
         let out = sinks.clone();
+        let (reader_inner, reader_entry, reader_key) =
+            (self.i.clone(), entry.clone(), id.to_string());
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 {
                     break;
                 }
-                for (_, s) in out.lock().unwrap().iter() {
-                    let _ = s.send(SinkMsg::Bytes(buf[..n].to_vec()));
+                let emptied = {
+                    let mut list = out.lock().unwrap();
+                    let before = list.len();
+                    list.retain(
+                        |(_, s)| match s.try_send(SinkMsg::Bytes(buf[..n].to_vec())) {
+                            Ok(()) => true,
+                            Err(TrySendError::Full(_) | TrySendError::Closed(_)) => false,
+                        },
+                    );
+                    before > 0 && list.is_empty()
+                };
+                // The last viewer was dropped: stop the attach, as `unsubscribe` does.
+                if emptied {
+                    let mut map = reader_inner.entries.lock().unwrap();
+                    if map
+                        .get(&reader_key)
+                        .is_some_and(|c| Arc::ptr_eq(c, &reader_entry))
+                        && reader_entry.sinks.lock().unwrap().is_empty()
+                    {
+                        map.remove(&reader_key);
+                        drop(map);
+                        reader_entry.stop();
+                    }
                 }
             }
             let _ = done_tx.send(());
@@ -221,8 +251,8 @@ impl PtyHub {
             // Close the viewers so the page reconnects (for example after a restart).
             let list: Sinks = std::mem::take(&mut *entry.sinks.lock().unwrap());
             for (_, s) in list {
-                let _ = s.send(SinkMsg::Text(DETACHED.into()));
-                let _ = s.send(SinkMsg::Close);
+                let _ = s.try_send(SinkMsg::Text(DETACHED.into()));
+                let _ = s.try_send(SinkMsg::Close);
             }
         });
     }

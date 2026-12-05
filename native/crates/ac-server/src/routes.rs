@@ -46,7 +46,9 @@ use tokio::task::JoinHandle;
 
 use crate::appwindow::{ICON_SVG, manifest};
 use crate::hookserver::{HookBody, handle_hook};
-use crate::mcp::{HttpReply, check_post_headers, handle_mcp_http, http_error, http_other_method};
+use crate::mcp::{
+    HttpReply, check_post_headers, handle_mcp_http, handle_mcp_post, http_error, http_other_method,
+};
 use crate::pty::{PtyHub, SinkMsg};
 use crate::serve::spawn_detached;
 use crate::web_assets::{WEB_ASSETS, WEB_VERSION};
@@ -369,11 +371,50 @@ fn truthy(v: Option<&Value>) -> bool {
 }
 
 /// `String(v)` for a JSON value.
-fn js_string(v: &Value) -> String {
+/// JavaScript `String(v)` for a JSON value (review #19): an object is `[object Object]`, an array
+/// joins its items with `,` (null items are empty), and a number uses the JavaScript form.
+pub fn js_string(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Null => "null".into(),
-        other => other.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+            (Some(i), _, _) => i.to_string(),
+            (_, Some(u), _) => u.to_string(),
+            (_, _, Some(f)) => js_number(f),
+            _ => n.to_string(),
+        },
+        Value::Array(a) => a
+            .iter()
+            .map(|x| {
+                if x.is_null() {
+                    String::new()
+                } else {
+                    js_string(x)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+/// The JavaScript text of a finite number: plain digits from 1e-6 up to 1e21, else the exponent form.
+fn js_number(f: f64) -> String {
+    if f == 0.0 {
+        return "0".into();
+    }
+    let a = f.abs();
+    if (1e-6..1e21).contains(&a) {
+        if f.fract() == 0.0 {
+            return format!("{f:.0}");
+        }
+        return format!("{f}");
+    }
+    let e = format!("{f:e}");
+    match e.split_once('e') {
+        Some((m, x)) if !x.starts_with('-') => format!("{m}e+{x}"),
+        _ => e,
     }
 }
 
@@ -431,7 +472,10 @@ fn doc_list_json(l: &DocList, view: &str) -> Value {
         })
         .collect();
     m.insert("files".into(), Value::Array(files));
-    m.insert("truncated".into(), json!(l.truncated));
+    // `0.7.0` writes `truncated` only when it is true (review #18).
+    if l.truncated {
+        m.insert("truncated".into(), json!(true));
+    }
     if let Some(e) = &l.error {
         m.insert("error".into(), json!(e));
     }
@@ -692,13 +736,17 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
         if app.reg.get(&id).is_none() {
             return http_reply(handle_mcp_http(&app.reg, &id, b"").await);
         }
+        let protocol = header(&parts.headers, "mcp-protocol-version").map(str::to_string);
         if method != Method::POST {
-            return http_reply(http_other_method(method.as_str()));
+            return http_reply(http_other_method(
+                method.as_str(),
+                header(&parts.headers, "accept"),
+                protocol.as_deref(),
+            ));
         }
         if let Some(r) = check_post_headers(
             header(&parts.headers, "accept"),
             header(&parts.headers, "content-type"),
-            header(&parts.headers, "mcp-protocol-version"),
         ) {
             return http_reply(r);
         }
@@ -714,7 +762,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request<Body>) -> Response {
             }
             body => body.unwrap_or_default(),
         };
-        return http_reply(handle_mcp_http(&app.reg, &id, &bytes).await);
+        return http_reply(handle_mcp_post(&app.reg, &id, &bytes, protocol.as_deref()).await);
     }
     err_json(404, "not found").into()
 }
@@ -781,7 +829,7 @@ async fn state_socket(app: Arc<App>, mut socket: WebSocket) {
 }
 
 async fn term_socket(app: Arc<App>, mut socket: WebSocket, id: String) {
-    let (tx, mut rx) = mpsc::unbounded_channel::<SinkMsg>();
+    let (tx, mut rx) = mpsc::channel::<SinkMsg>(crate::pty::VIEWER_QUEUE);
     let sid = app.hub.subscribe(&id, tx).await;
     let mut shut = app.shutdown.subscribe();
     loop {

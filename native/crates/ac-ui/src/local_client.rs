@@ -79,7 +79,7 @@ async fn run(server: Arc<ServerHandle>, commands: Receiver<Command>, events: Sen
                 match command {
                     Command::SubscribeTerm { id, cols, rows } => {
                         if terms.contains_key(&id) { continue; }
-                        let (send, receive) = mpsc::unbounded_channel();
+                        let (send, receive) = mpsc::channel(ac_server::pty::VIEWER_QUEUE);
                         let sink = hub.subscribe(&id, send).await;
                         if cols > 0 && rows > 0 { hub.resize(&id, cols, rows); }
                         let forward = tokio::spawn(forward_term(id.clone(), sink, receive, events.clone(), term_ended.clone()));
@@ -158,7 +158,7 @@ async fn recv_event(
 async fn forward_term(
     id: String,
     sink: SinkId,
-    mut source: mpsc::UnboundedReceiver<SinkMsg>,
+    mut source: mpsc::Receiver<SinkMsg>,
     events: Sender<ClientEvent>,
     ended: mpsc::UnboundedSender<(String, SinkId)>,
 ) {

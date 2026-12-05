@@ -53,13 +53,29 @@ const GIT_ARGS: [&str; 10] = [
 
 fn sort_files(files: &mut [DocFile]) {
     // The newest file first: the file that an agent just wrote is the one to read.
-    // Ruling: the tie-break is byte order. The TS uses localeCompare.
     files.sort_by(|a, b| {
         let (ma, mb) = (a.mtime.unwrap_or(0.0), b.mtime.unwrap_or(0.0));
         mb.partial_cmp(&ma)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.path.cmp(&b.path))
+            .then_with(|| locale_cmp(&a.path, &b.path))
     });
+}
+
+/// Near to the default `localeCompare` (review #18): case does not count first, then a lowercase
+/// letter comes before the same uppercase letter, then byte order. Accents and punctuation weights
+/// of the full collation are not copied.
+pub fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| {
+            for (x, y) in a.chars().zip(b.chars()) {
+                if x != y {
+                    return y.is_lowercase().cmp(&x.is_lowercase());
+                }
+            }
+            std::cmp::Ordering::Equal
+        })
+        .then_with(|| a.cmp(b))
 }
 
 fn clean(paths: &[String]) -> (Vec<DocFile>, bool) {
