@@ -3,7 +3,7 @@
 use ac_term::{MouseMods, TermGrid};
 use std::time::{Duration, Instant};
 
-use ac_ui::term_view::{cell_at, repaint_delay, wheel_bytes};
+use ac_ui::term_view::{TILE_REPAINT, cell_at, repaint_delay, wheel_bytes};
 
 #[test]
 fn cell_at_maps_a_window_point_to_a_grid_cell() {
@@ -78,4 +78,10 @@ fn repaint_delay_waits_for_the_rest_of_the_interval() {
         Some(Duration::from_millis(70))
     );
     assert_eq!(repaint_delay(Some(now), now, min), Some(min));
+}
+
+/// B6, the user's choice on 2026-12-05: the boxes repaint at most 5 times a second.
+#[test]
+fn canvas_boxes_repaint_at_most_5_times_a_second() {
+    assert_eq!(TILE_REPAINT, Duration::from_millis(200));
 }

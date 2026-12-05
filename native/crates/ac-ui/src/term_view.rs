@@ -396,7 +396,7 @@ fn mouse_button(b: gpui::MouseButton) -> Option<MouseButton> {
 
 /// The canvas repaints its boxes at most once in this time while sessions stream (B6). Each frame
 /// builds the whole window again, and a box with a small font gains nothing from more frames.
-pub const TILE_REPAINT: std::time::Duration = std::time::Duration::from_millis(100);
+pub const TILE_REPAINT: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// The wait before the next repaint of a box: `None` = repaint now.
 pub fn repaint_delay(
