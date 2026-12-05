@@ -29,8 +29,11 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 19 | 4 | B6 | The canvas repaints the boxes with new output together, at most once in 100 ms; focus mode stays immediate | `ac-ui/src/{canvas,term_view}.rs`, `ac-ui/tests/term_view.rs` | `repaint_delay_*` (2); render counts on Xvfb (canvas 20 → 10 frames/s); real-display bench | pass | A first try with one timer per box saved nothing (timers out of phase); replaced by one shared timer. Real display: streaming CPU 26.0 % → 18.3 %, idle PSS 131.9 → 99.5 MB, streaming PSS 141.4 → 108.9 MB. |
 | 20 | 4 | B6 | The boxes repaint at most every 200 ms (5 times a second), the user's choice | `ac-ui/src/term_view.rs`, `ac-ui/tests/term_view.rs` | `canvas_boxes_repaint_at_most_5_times_a_second`; real-display bench | pass | RED seen before the change. Streaming CPU 18.3 % → 13.7 %. |
 | 21 | 4 | P (window frame) | The app draws its own frame on Linux: title bar from the top bar (drag to move, double-click to maximize), minimize/maximize/close buttons, resize edges, shadow and rounded corners (GNOME on Wayland draws none) | `ac-ui/src/{frame,canvas,main,lib}.rs`, `ac-ui/tests/frame.rs` | 5 `frame` tests; Xvfb with `AC_FORCE_CSD=1`: the buttons show, Fit All still works, ✕ closes the window and the app keeps running | pass | RED seen before the code. Drag, resize and minimize need a real desktop: check on GNOME. |
-
 | 22 | 4 | P7 | Record the five Linux frame checks in the parity checklist | `2026-11-30-native-rust-gpui-parity-checklist.md` | GNOME Wayland manual check | gui | Row 21 records the prior unit and Xvfb checks. |
+
+| 23 | 5 | P2 | Keep the app and tray running when the last window closes | `ac-ui/src/{main,tray}.rs`, `native/scripts/{tray-lab.py,verify-desktop-shell.sh}` | Private D-Bus watcher activates all four tray entries | pass | GTK tray Open reopens the window, Browser calls a stub, Retry recovers a blocked port, and Quit leaves the fake advisor's tmux session running. macOS and Windows tray checks are pending. |
+| 24 | 5 | P3 | Check the existing Unix second-launch handshake with the window visible and closed | `native/scripts/verify-desktop-shell.sh` | Xvfb captures `_NET_ACTIVE_WINDOW` for the original X11 window; a second launch also reopens it after close in the original process | pass | Focus behavior on Wayland and macOS is pending. |
+| 25 | 5 | P5 | Show the startup error and Retry in the window | `ac-ui/src/{canvas,main}.rs`, `native/scripts/verify-desktop-shell.sh` | An isolated port blocker causes a startup error. Clicking Retry after release starts the server in the original process. | pass | RED on the old executable. A test harness race reused the previous port file on relaunch. Removing the file before the new bind made both Retry paths pass together. |
 
 ## Bulk gate log
 
@@ -45,3 +48,4 @@ Status values: `queued` (written, not built), `pass` (bulk gate passed), `fail` 
 | 2026-12-05 22:30 | 4 | 19 | pass | pass | 921 / 0 / 2 | not run (no `src/` or `tests/` change) | 3 min 24 s |
 | 2026-12-05 | 4 | 20 | pass | pass | 922 / 0 / 2 | not run (no `src/` or `tests/` change) | first run cut off by a restart; second run 18 s (build cached) |
 | 2026-12-05 23:30 | 4 | 21 | pass | pass | 927 / 0 / 2 | not run (no `src/` or `tests/` change) | 1 min 58 s |
+| 2026-12-06 | 5 | 23–25 | pass | pass | 927 / 0 / 2 | not run (native-only changes) | Full locked workspace gate completed in an isolated process session. Two earlier attempts ended with SIGTERM before all suites ran. |

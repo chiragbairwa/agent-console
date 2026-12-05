@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **124 done, 18 partly done, 1 not started** (143 items).
+**Status 2026-12-06** (based on `native-v0.3.0` plus the native UI wiring, B5 contract checks phases 1 to 3 of the completion handoff and the phase 4 Xvfb checks): **125 done, 17 partly done, 1 not started** (143 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -266,12 +266,12 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
 - [x] P1. Starts the console server when it is not running, then shows the canvas.
   - Status 2026-12-05: the desktop PID owned the localhost listener and opened a canvas on isolated Xvfb.
 - [~] P2. Tray: Open Agent Console, Open in Browser, Retry, Quit (Sessions Keep Running). Closing the window keeps the tray.
-  - Status 2026-12-02: menu untested; macOS and Windows not checked.
+  - Status 2026-12-06: all four menu actions passed with a private D-Bus tray and Xvfb. Closing the window keeps the same process and server alive. Quit keeps the fake advisor session alive. macOS and Windows tray checks are pending.
 - [~] P3. One copy: a second start brings the window to the front (Unix socket `desktop.sock`).
-  - Status 2026-12-02: untested; Unix only; it shares `desktop.sock` with the Electrobun app.
+  - Status 2026-12-06: isolated X11 captures the activation request for the existing window. After close, a second launch reopens the window in the first process. Wayland and macOS focus behavior is pending. The socket name is shared with Electrobun.
 - [x] P4. Window size and position saved in `desktop-window.json`.
-- [~] P5. Error page with Retry when the server does not start.
-  - Status 2026-12-02: not a page; Retry only in the tray; untested.
+- [x] P5. Error page with Retry when the server does not start.
+  - Status 2026-12-06: an occupied port shows the error page. Clicking Retry after freeing the port starts the server in the same process on Xvfb.
 - [~] P6. App icon at 32, 256 and 512 px. macOS iconset.
   - Status 2026-12-02: no 256 or 512 px icon; no macOS iconset.
 - [~] P7. Linux window frame (`native/crates/ac-ui/src/frame.rs`). Verify on GNOME Wayland:

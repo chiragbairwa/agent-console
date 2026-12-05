@@ -240,6 +240,8 @@ pub struct ConsoleApp {
     handle: FocusHandle,
     /// The start error of the console server (Electrobun error page). Retry clears it.
     pub start_error: Option<String>,
+    retry_actions: Sender<crate::tray::TrayAction>,
+    retrying: bool,
     /// The number of open needs, for the tray title.
     pub needs_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ep: Endpoint,
@@ -287,7 +289,12 @@ fn pt(p: Point<Pixels>) -> Pt {
 }
 
 impl ConsoleApp {
-    pub fn new(tx: Sender<Command>, ep: Endpoint, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        tx: Sender<Command>,
+        ep: Endpoint,
+        retry_actions: Sender<crate::tray::TrayAction>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let cmd = cx.new(|cx| {
             TextInput::new("Talk to the advisor. @name … sends to one worker. Shift+click title bars to send to several.  ( / to type )", cx)
         });
@@ -333,6 +340,8 @@ impl ConsoleApp {
             theme: theme::dark(),
             handle: cx.focus_handle(),
             start_error: None,
+            retry_actions,
+            retrying: false,
             needs_count: Default::default(),
             ep,
             cmd,
@@ -369,7 +378,20 @@ impl ConsoleApp {
         }
     }
 
+    fn retry_start(&mut self, cx: &mut Context<Self>) {
+        if !self.retrying
+            && self
+                .retry_actions
+                .try_send(crate::tray::TrayAction::Retry)
+                .is_ok()
+        {
+            self.retrying = true;
+            cx.notify();
+        }
+    }
+
     pub fn retry_result(&mut self, result: Result<Endpoint, String>, cx: &mut Context<Self>) {
+        self.retrying = false;
         match result {
             Ok(endpoint) => {
                 self.ep = endpoint;
@@ -2359,11 +2381,10 @@ impl ConsoleApp {
             .children(ports)
             .children(overlays)
             .children(pop)
-            .when(empty || self.start_error.is_some(), |d| {
-                d.child(div().p_4().text_color(t.muted).child(match (&self.start_error, self.conn) {
-                    (Some(e), _) => format!("Agent Console could not start. {e} Fix it, then use Retry in the tray menu."),
-                    (None, ConnState::Up) => "No workers yet.".into(),
-                    (None, ConnState::Reconnecting) => "Connecting to the console…".into(),
+            .when(empty, |d| {
+                d.child(div().p_4().text_color(t.muted).child(match self.conn {
+                    ConnState::Up => "No workers yet.",
+                    ConnState::Reconnecting => "Connecting to the console…",
                 }))
             })
             .into_any_element()
@@ -2903,6 +2924,60 @@ impl Render for ConsoleApp {
             if let Some(form) = &self.add_worker {
                 form.update(cx, |f, cx| f.set_theme(self.theme, cx));
             }
+        }
+        if let Some(error) = self.start_error.clone() {
+            let title = self.render_titlebar(
+                div()
+                    .h(px(TOP_H))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .child("Agent Console"),
+                window,
+                cx,
+            );
+            let mut retry = self.button(
+                "startup-retry",
+                if self.retrying {
+                    "Retrying…"
+                } else {
+                    "Retry"
+                },
+                !self.retrying,
+            );
+            if !self.retrying {
+                retry = retry.on_click(cx.listener(|this, _, _, cx| this.retry_start(cx)));
+            }
+            let body = div()
+                .track_focus(&self.handle)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "enter" {
+                        this.retry_start(cx);
+                    }
+                }))
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(self.theme.bg)
+                .text_color(self.theme.ink)
+                .font_family(".SystemUIFont")
+                .child(title)
+                .child(
+                    div()
+                        .p_6()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap_2()
+                        .child(
+                            div()
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child("Agent Console could not start"),
+                        )
+                        .child(div().text_color(self.theme.muted).child(error))
+                        .child(retry),
+                );
+            return crate::frame::decorate(body.into_any_element(), window, &self.theme);
         }
         let (_, _, aw, ah) = self.area.get();
         self.viewport = if aw > 0. && ah > 0. {
