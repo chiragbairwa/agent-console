@@ -1,0 +1,1 @@
+native/crates/ac-core/tests/agents_fixtures/*.golden.json text eol=lf

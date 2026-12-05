@@ -45,7 +45,19 @@ fn frame_round_trip() {
 #[test]
 fn console_bin_order() {
     let home = Path::new("/h");
-    let path = Some("/usr/bin:/opt/x".to_string());
+    let path = Some(
+        std::env::join_paths(["/usr/bin", "/opt/x"])
+            .unwrap()
+            .into_string()
+            .unwrap(),
+    );
+    let exe = if cfg!(windows) {
+        "agent-console.exe"
+    } else {
+        "agent-console"
+    };
+    let path_exe = Path::new("/opt/x").join(exe);
+    let home_exe = home.join(".local").join("bin").join(exe);
     let all = |_: &Path| true;
     // AGENT_CONSOLE_BIN wins.
     assert_eq!(
@@ -53,19 +65,14 @@ fn console_bin_order() {
         Some(PathBuf::from("/e/ac"))
     );
     // Then PATH.
-    let on_path = |p: &Path| {
-        p == Path::new("/opt/x/agent-console") || p == Path::new("/h/.local/bin/agent-console")
-    };
+    let on_path = |p: &Path| p == path_exe || p == home_exe;
     assert_eq!(
         console_bin(None, path.clone(), home, on_path),
-        Some(PathBuf::from("/opt/x/agent-console"))
+        Some(path_exe.clone())
     );
     // Then ~/.local/bin.
-    let local = |p: &Path| p == Path::new("/h/.local/bin/agent-console");
-    assert_eq!(
-        console_bin(None, path.clone(), home, local),
-        Some(PathBuf::from("/h/.local/bin/agent-console"))
-    );
+    let local = |p: &Path| p == home_exe;
+    assert_eq!(console_bin(None, path.clone(), home, local), Some(home_exe));
     assert_eq!(console_bin(None, path, home, |_| false), None);
 }
 

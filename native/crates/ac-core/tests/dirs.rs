@@ -69,8 +69,9 @@ fn no_path_or_a_relative_path_the_desktop() {
 #[test]
 fn roots_are_added_to_the_places_and_the_root_folder_has_no_parent() {
     let f = fixture();
+    let root = if cfg!(windows) { "" } else { "/" };
     let d = list_dirs(
-        Some("/"),
+        Some(root),
         &ListDirsOpts {
             hidden: false,
             roots: vec![f.root.clone()],

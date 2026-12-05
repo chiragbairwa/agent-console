@@ -164,7 +164,11 @@ impl TmuxApi for GateTmux {
         self.inner.capture(n, o).await
     }
     fn attach_args(&self, n: &str) -> Vec<String> {
-        self.inner.attach_args(n)
+        if cfg!(windows) {
+            vec!["cmd.exe".into(), "/D".into(), "/Q".into()]
+        } else {
+            self.inner.attach_args(n)
+        }
     }
 }
 
@@ -1094,9 +1098,12 @@ async fn mcp_body_limit_matches_the_sdk() {
     ];
     let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
     let at_limit = format!("{ping}{}", " ".repeat(LIMIT - ping.len()));
-    let response = req(&c.base, "POST", "/mcp", &headers, Some(at_limit.clone())).await;
+    let response = req(&c.base, "POST", "/mcp", &headers, Some(at_limit)).await;
     assert_eq!(response.status, 200);
-    let response = req(&c.base, "POST", "/mcp", &headers, Some(at_limit + " ")).await;
+    // Send the size in the headers. The server rejects it before consuming a body.
+    let size = (LIMIT + 1).to_string();
+    let headers = [headers.as_slice(), &[("content-length", size.as_str())]].concat();
+    let response = req(&c.base, "POST", "/mcp", &headers, None).await;
     assert_eq!(response.status, 413);
     assert_eq!(
         response.h("content-type").as_deref(),
@@ -1164,9 +1171,10 @@ async fn mcp_get_delete_and_protocol_header_follow_the_sdk_over_http() {
 #[tokio::test]
 async fn api_and_hook_post_reject_large_bodies() {
     let c = setup().await;
-    let oversized = " ".repeat(4 * 1024 * 1024 + 1);
+    let size = (4 * 1024 * 1024 + 1).to_string();
+    let headers = [AUTH, ("content-length", size.as_str())];
     for path in ["/api/hook", "/hook/Stop"] {
-        let response = req(&c.base, "POST", path, &[AUTH], Some(oversized.clone())).await;
+        let response = req(&c.base, "POST", path, &headers, None).await;
         assert_eq!(response.status, 413, "{path}");
         assert_eq!(
             response.json(),
@@ -2491,15 +2499,16 @@ async fn get_api_workers_id_transcript_reads_the_session_transcript() {
     .unwrap();
     c.reg
         .update("nova", |w| w.session_id = Some("sess-7".into()));
-    let old = std::env::var("HOME").ok();
-    // SAFETY: only the tests that hold `HOME_LOCK` change HOME.
-    unsafe { std::env::set_var("HOME", home.path()) };
+    let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let old = std::env::var_os(home_key);
+    // SAFETY: only the tests that hold `HOME_LOCK` change the home environment.
+    unsafe { std::env::set_var(home_key, home.path()) };
     let r = get(&c.base, "/api/workers/nova/transcript", &[AUTH]).await;
     // SAFETY: see above.
     unsafe {
         match old {
-            Some(o) => std::env::set_var("HOME", o),
-            None => std::env::remove_var("HOME"),
+            Some(o) => std::env::set_var(home_key, o),
+            None => std::env::remove_var(home_key),
         }
     }
     assert_eq!(
@@ -2664,7 +2673,13 @@ async fn ws_term_sends_output_takes_input_and_keeps_control_frames_out_of_the_te
         .await
         .unwrap();
     ws.send(WsMsg::Text("{\"typing\":1}".into())).await.unwrap();
-    ws.send(WsMsg::Binary(b"marker-42".to_vec())).await.unwrap();
+    let input = if cfg!(windows) {
+        // ConPTY requests a cursor position when its console starts.
+        b"\x1b[1;1Recho marker-42\r".as_slice()
+    } else {
+        b"marker-42".as_slice()
+    };
+    ws.send(WsMsg::Binary(input.to_vec())).await.unwrap();
     let mut out = Vec::new();
     let end = tokio::time::Instant::now() + Duration::from_secs(3);
     while !String::from_utf8_lossy(&out).contains("marker-42") {
