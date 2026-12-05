@@ -69,6 +69,10 @@ impl TermView {
         }
     }
 
+    pub fn fit(&self) -> Fit {
+        self.fit
+    }
+
     pub fn set_fit(&mut self, fit: Fit) {
         self.fit = fit;
     }

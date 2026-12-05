@@ -127,3 +127,49 @@ fn theme_resolve() {
     assert_eq!(resolve(ThemeMode::Dark, false).bg, dark().bg);
     assert_ne!(light().panel, dark().panel);
 }
+
+#[test]
+fn layout_requests_move_each_box() {
+    let ws = vec!["a".to_string(), "b".to_string()];
+    let r = layout_requests(&ws, true);
+    let want: Vec<(String, serde_json::Value)> = auto_layout(&ws, true)
+        .into_iter()
+        .map(|(id, x, y)| {
+            (
+                format!("/api/workers/{id}/move"),
+                serde_json::json!({ "x": x, "y": y }),
+            )
+        })
+        .collect();
+    assert_eq!(r, want);
+    assert_eq!(r[0].0, "/api/workers/advisor/move");
+    assert_eq!(r[0].1, serde_json::json!({ "x": 1020, "y": 700 }));
+    assert!(layout_requests(&[], false).is_empty());
+}
+
+#[test]
+fn native_screens_and_browser_fallback() {
+    for a in [
+        Action::Version,
+        Action::ViewTerminals,
+        Action::Theme,
+        Action::FitAll,
+        Action::AutoLayout,
+        Action::SelectAll,
+        Action::ClearSelection,
+        Action::ZoomIn,
+        Action::ZoomOut,
+    ] {
+        assert!(is_native(a), "{a:?} is native");
+    }
+    for a in [
+        Action::ViewFlow,
+        Action::Advisor,
+        Action::Hosts,
+        Action::ImportSessions,
+        Action::GroupByHost,
+    ] {
+        assert!(!is_native(a), "{a:?} opens the browser");
+    }
+    assert_eq!(ZOOM_STEP, 1.15);
+}
