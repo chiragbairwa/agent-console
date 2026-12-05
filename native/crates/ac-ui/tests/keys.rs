@@ -51,3 +51,19 @@ fn paste_is_bracketed_when_mode_on() {
     // CRLF counts as one line break, as in xterm.js.
     assert_eq!(paste_bytes("a\r\nb", false), b"a\rb".to_vec());
 }
+
+#[test]
+fn drops_paste_quoted_paths_without_control_characters() {
+    use std::path::PathBuf;
+
+    let paths = [
+        PathBuf::from("/tmp/plain.md"),
+        PathBuf::from("/tmp/a space's.md"),
+        PathBuf::from("/tmp/not\na\x1bpath"),
+    ];
+    assert_eq!(
+        ac_ui::term_view::dropped_paths(&paths).as_deref(),
+        Some("/tmp/plain.md '/tmp/a space'\\''s.md' ")
+    );
+    assert!(ac_ui::term_view::dropped_paths(&paths[2..]).is_none());
+}

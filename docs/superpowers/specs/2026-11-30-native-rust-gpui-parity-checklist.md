@@ -13,7 +13,7 @@ Related: [design](2026-11-26-native-rust-gpui-design.md), [phase 0–1 plan](../
 
 Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and verified.
 
-**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring and B5 contract checks): **66 done, 72 partly done, 4 not started** (142 items).
+**Status 2026-12-05** (based on `native-v0.3.0` plus the native UI wiring and B5 contract checks): **66 done, 74 partly done, 2 not started** (142 items).
 
 - A core item (parts A to G, I, J, N) is `[x]` when Rust tests in `ac-core`, `ac-server` or `ac-cli` prove it. The desktop uses direct Rust state, terminal and request dispatch for a locally owned service. It connects to an existing server over HTTP/WebSocket. Packaging and performance remain part of batch B6 (`docs/superpowers/plans/2026-11-30-native-core-phase2.md`).
 - The app uses `toolbar` and saves the theme through `restore`. The remaining canvas restore and screens listed below still need wiring or verification.
@@ -190,8 +190,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-04: Clear Selection wired; no test of GUI behavior.
 - [~] K12. Restore on start: pan/zoom, selection and the open focus terminal.
   - Status 2026-12-05: camera, selection and focus restore after the first snapshot. Writes are debounced and flushed on quit. No recorded GUI test.
-- [ ] K13. Drop a file on a terminal: the path is typed (the file content is not read).
-  - Status 2026-12-02: no file-drop handler in `ac-ui`.
+- [~] K13. Drop a file on a terminal: the path is typed (the file content is not read).
+  - Status 2026-12-05: the drop handler quotes paths and discards control characters. Unit tests cover both. No recorded GUI drop.
 - [~] K14. Two clients on one box: the last client that fits the terminal sets the size.
   - Status 2026-12-02: two-client "last wins" rule untested.
 
@@ -235,8 +235,8 @@ Status markers: `[ ]` not started, `[~]` partly done or blocked, `[x]` done and 
   - Status 2026-12-05: folder chooser overlay wired. Path and listing logic have unit tests. No recorded GUI test.
 - [~] M6. Import Sessions: list Claude sessions that run in your own terminals. Per session: Link, Move into Console, Skip. The session that runs the console cannot move.
   - Status 2026-12-05: isolated Xvfb smoke opened the empty native Import Sessions dialog. Per-session actions still need GUI checks.
-- [ ] M7. Linked card: shows the latest messages from the transcript, polls the session status.
-  - Status 2026-12-02: only a static "Linked session" text; no messages or status poll.
+- [~] M7. Linked card: shows the latest messages from the transcript, polls the session status.
+  - Status 2026-12-05: renders the latest six transcript messages and refreshes visible linked cards. The Rust service polls session status. A live linked-session GUI check remains.
 - [~] M8. Theme: Auto, Light, Dark.
   - Status 2026-12-04: theme toggle and theme persistence wired; no test of GUI behavior.
 - [~] M9. Version in the header. "Reload for vX" when the client is older than the server.
