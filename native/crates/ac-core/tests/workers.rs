@@ -550,18 +550,15 @@ async fn registry_spawn_worktree_option_creates_a_git_worktree_and_uses_it_as_cw
     });
     let w = r.spawn(i).await.unwrap();
     let ex = c.exec_list();
-    let want: Vec<String> = [
-        "git",
-        "worktree",
-        "add",
-        "/r/worktrees/Acme.Atlas-fix-x",
-        "-b",
-        "fix/x",
-    ]
-    .map(String::from)
-    .to_vec();
+    let worktree = std::path::Path::new("/r")
+        .join("worktrees")
+        .join("Acme.Atlas-fix-x");
+    let worktree = worktree.to_str().unwrap();
+    let want: Vec<String> = ["git", "worktree", "add", worktree, "-b", "fix/x"]
+        .map(String::from)
+        .to_vec();
     assert_eq!(ex[0], (want, "/r/Acme.Atlas".to_string()));
-    assert_eq!(w.cwd, "/r/worktrees/Acme.Atlas-fix-x");
+    assert_eq!(w.cwd, worktree);
     assert_eq!(w.branch.as_deref(), Some("fix/x"));
 }
 
@@ -576,11 +573,14 @@ async fn registry_spawn_worktree_from_a_chosen_branch_passes_the_base_to_git() {
         existing: false,
     });
     r.spawn(i).await.unwrap();
+    let worktree = std::path::Path::new("/r")
+        .join("worktrees")
+        .join("B-feat-y");
     let want: Vec<String> = [
         "git",
         "worktree",
         "add",
-        "/r/worktrees/B-feat-y",
+        worktree.to_str().unwrap(),
         "-b",
         "feat/y",
         "origin/main",
@@ -2599,7 +2599,11 @@ async fn remote_hosts_a_local_spawn_still_has_the_same_new_session_args_and_writ
     assert_eq!(call.args[2]["AC_URL"], "http://x");
     let cmd = arg_cmd(call);
     assert_eq!(cmd[1], "--settings");
-    assert!(cmd[2].contains("/sessions/loc/settings.json"));
+    assert!(
+        cmd[2]
+            .replace('\\', "/")
+            .contains("/sessions/loc/settings.json")
+    );
     assert_eq!(rm.count(), 0);
 }
 
