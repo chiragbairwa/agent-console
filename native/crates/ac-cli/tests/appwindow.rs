@@ -3,6 +3,7 @@
 //! Ruling: the TS `toEqual` on `{ cmd, app }` is `assert_eq!` on `AppCommand`.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use ac_cli::appwindow::{
     AppCommand, LauncherEnv, OpenEnv, UiCommand, UiKind, UiOpts, app_command, desktop_launcher,
@@ -194,22 +195,18 @@ fn linux_opts<'a>(
 #[test]
 fn ui_command_installed_desktop_app_it_opens_not_the_browser() {
     let which = |c: &str| (c == "google-chrome").then(|| "/usr/bin/google-chrome".to_string());
-    let exists = |p: &str| p == L;
+    let exists = |p: &str| Path::new(p) == Path::new(L);
     let env = HashMap::new();
     let r = ui_command(U, &linux_opts(&which, &exists, &env));
-    assert_eq!(
-        r,
-        UiCommand {
-            cmd: vec![L.to_string()],
-            kind: UiKind::Desktop
-        }
-    );
+    assert_eq!(r.kind, UiKind::Desktop);
+    assert_eq!(r.cmd.len(), 1);
+    assert_eq!(Path::new(&r.cmd[0]), Path::new(L));
 }
 
 #[test]
 fn ui_command_browser_or_no_desktop_app_the_browser_app_window() {
     let which = |c: &str| (c == "google-chrome").then(|| "/usr/bin/google-chrome".to_string());
-    let exists = |p: &str| p == L;
+    let exists = |p: &str| Path::new(p) == Path::new(L);
     let env = HashMap::new();
     let mut o = linux_opts(&which, &exists, &env);
     o.browser = true;

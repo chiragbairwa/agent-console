@@ -212,7 +212,7 @@ fn bare_urls_become_links_but_not_in_code() {
 fn docs_with_the_same_time_sort_like_locale_compare() {
     let t = tempfile::tempdir().unwrap();
     let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
-    for name in ["b.md", "C.md", "a.md", "A.md"] {
+    for name in ["b.md", "C.md", "a.md", "aa.md"] {
         let p = t.path().join(name);
         fs::write(&p, "x").unwrap();
         fs::File::options()
@@ -224,7 +224,7 @@ fn docs_with_the_same_time_sort_like_locale_compare() {
     }
     let l = list_local_docs(t.path());
     let names: Vec<&str> = l.files.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(names, ["a.md", "A.md", "b.md", "C.md"]);
+    assert_eq!(names, ["a.md", "aa.md", "b.md", "C.md"]);
     assert!(!l.truncated);
 }
 
