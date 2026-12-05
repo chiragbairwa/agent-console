@@ -7,7 +7,7 @@ Use this file to continue the native Rust + GPUI app. It records the verified pa
 - The isolated-input milestone was `native-gpui` at `9973daa`, eight local commits ahead of `origin/native-gpui` when the checks finished. The local remote-tracking ref advanced to the separate CI fix `04fe7e4` before this handoff commit. This handoff update is local.
 - Work in the main checkout. Do not make a worktree.
 - The native version remains `0.3.0` in `native/Cargo.toml`. The next version and release tag are pending.
-- The [parity checklist](../specs/2026-11-30-native-rust-gpui-parity-checklist.md) has **130 done, 13 partly done, 0 not started** (143 items).
+- The [parity checklist](../specs/2026-11-30-native-rust-gpui-parity-checklist.md) records the latest counts and the remaining GNOME Wayland checks.
 - The [test queue and bulk gate log](2026-12-05-native-test-queue.md) runs through row 34. For rows 33–34, the locked release build, formatting, and Clippy passed. The workspace gate recorded **927 passed, 0 failed, 2 ignored**.
 - Phase 4 on-screen checks and their findings: `docs/superpowers/plans/2026-12-05-native-phase4-gui-checks.md`.
 - Benchmark record (B6 closed): `docs/superpowers/plans/2026-11-30-native-core-phase2.md`.
@@ -18,8 +18,8 @@ Use this file to continue the native Rust + GPUI app. It records the verified pa
 
 - Phases 1–3 of `2026-12-05-native-completion-handoff.md`: modules A (except A13), B, C, D, E, F, G are done.
 - Phase 4 Xvfb checks covered H, I, J, K, L and M. L12 remains open for a real SSH host.
-- K13 passed in the canvas terminal and in focus mode. A synthetic X11 XDND source delivered a file URI, and the raw PTY received the exact shell-quoted path, including the escaped apostrophe and trailing space. [Raw captures, XDND logs, fixture, and checksums](../evidence/2026-12-06-native-input/k13/README.md).
-- L5 passed in the focus terminal. xclip owned the clipboard, Ctrl+Shift+V delivered exact bytes with bracketed mode on and off, and both pastes and a separate keystroke advanced `lastUserInputAt`. [Raw captures, clipboard logs, and checksums](../evidence/2026-12-06-native-input/l5/README.md).
+- K13 passed on X11 in the canvas terminal and in focus mode. The raw PTY received the exact shell-quoted path, including the escaped apostrophe and trailing space. GNOME Wayland delivered the file-drop event, but the scratch terminal did not record the expected quoted path. [Raw captures, XDND logs, fixture, and checksums](../evidence/2026-12-06-native-input/k13/README.md).
+- L5 passed in the focus terminal. The X11 probe verified exact bracketed and plain paste bytes and updates to `lastUserInputAt`. The GNOME Wayland probe confirmed that the pasted marker arrived inside the bracketed paste sequence. [Raw captures, clipboard logs, and checksums](../evidence/2026-12-06-native-input/l5/README.md).
 - K5 mouse reports and the phase 4 GUI fixes passed. P5 Retry recovered from an occupied port in the original process on Xvfb. P6 verified the Linux icon sizes in the Debian package and the macOS iconset.
 - B6: the canvas repaints the boxes at most every 200 ms. Real display: 99.5 MB idle, 108.3 MB and 13.7 % CPU when six sessions stream. The Electrobun app took 341.5 MB idle, 422.0 MB and 79.8 % CPU (4 sessions).
 
@@ -27,7 +27,9 @@ Use this file to continue the native Rust + GPUI app. It records the verified pa
 
 ### 1. User check of the window frame (first)
 
-P7 frame unit tests and forced-frame button rendering passed on Xvfb. The app draws its own Linux frame in `native/crates/ac-ui/src/frame.rs`. The following GNOME Wayland checks are pending:
+P7 frame unit tests and forced-frame button rendering passed on Xvfb. The app draws its Linux frame in `native/crates/ac-ui/src/frame.rs`. GNOME Wayland confirmed moves, maximize, minimize, close, and tray registration after close. Restore, edge and corner resizing, the cursor changes, and the appearance of the shadow and corners still need confirmation.
+
+The five checks are:
 
 1. A drag on the empty part of the top bar moves the window.
 2. A double-click on the top bar maximizes and restores the window.
@@ -54,7 +56,7 @@ Status 2026-12-06: the user deferred the real-host checks.
 | Item | Verified locally | Pending |
 |---|---|---|
 | P2 | All four tray actions passed with private D-Bus and Xvfb. Closing the window kept the process and server alive. Quit left the fake advisor's tmux session running. | macOS and Windows tray checks. |
-| P3 | X11 captured activation of the original window. After close, a second launch reopened it in the original process. Electrobun shares the Unix socket name `desktop.sock`. | Wayland and macOS focus checks. |
+| P3 | X11 and GNOME Wayland captured activation requests. After close, a second launch reopened the window in the original process. Electrobun shares the Unix socket name `desktop.sock`. | GNOME foreground focus and macOS activation. |
 
 ### 4. Packaging and release (part Q and A13)
 
@@ -70,9 +72,9 @@ Status 2026-12-06: the user deferred the real-host checks.
 
 The branch CI workflow in `.github/workflows/native.yml` runs the Rust checks for `native-gpui`. The separate `.github/workflows/native-release.yml` runs on `native-v*` tags and creates a prerelease. Hosted Linux, macOS, and Windows verification of the current local work is still pending.
 
-### 5. Native release step (needs the user's approval)
+### 5. Native release step
 
-The work since `native-v0.3.0` has new behaviour (feat). The native rules in `AGENTS.md` ask for a MINOR step: `0.3.0` → `0.4.0` in `native/Cargo.toml`, the commit `chore(native): release native-v0.4.0`, the tag `native-v0.4.0`, and `native/release-notes/native-v0.4.0.md`. The user said "do not change versions" for this work, so ask before you do it.
+The changes since `native-v0.3.0` include new features. The user approved the local `0.3.0` → `0.4.0` release after verification. The release uses `native/Cargo.toml`, `native/Cargo.lock`, the commit `chore(native): release native-v0.4.0`, the annotated tag `native-v0.4.0`, and `native/release-notes/native-v0.4.0.md`. Keep the tag local.
 
 ## Tools and scripts
 
@@ -83,10 +85,19 @@ The work since `native-v0.3.0` has new behaviour (feat). The native rules in `AG
 - `AC_DEBUG_RENDER=1` prints the renders per second. `AC_FORCE_CSD=1` shows the title bar buttons on Xvfb.
 - Xvfb and appimagetool are not installed on this machine. The session of 2026-12-05 put them in `/tmp/opencode`, which a restart clears. To get them again:
   - Xvfb: `cd /tmp/opencode && mkdir -p xvfb && cd xvfb && apt-get download xvfb && dpkg-deb -x xvfb_*.deb root`, then use `XVFB=/tmp/opencode/xvfb/root/usr/bin/Xvfb`.
-  - appimagetool: download `appimagetool-x86_64.AppImage` from the `continuous` release of `AppImage/appimagetool` and check its SHA-256 against the release asset digest.
+  - appimagetool: the commands below restore the x86-64 build used by the release workflow and check its SHA-256 before use.
 - `perf` does not work here (`perf_event_paranoid` is 4). Use the render counter and the benchmark.
 
 Run the lab from the repository root. Use a subshell for `lab.env` so the temporary home, tmux socket, and display settings stay within it. For click coordinates, capture the lab window first.
+
+```bash
+mkdir -p /tmp/opencode
+export APPIMAGETOOL=/tmp/opencode/appimagetool-x86_64.AppImage
+curl --fail --location --output "$APPIMAGETOOL" \
+  https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+printf 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  %s\n' \
+  "$APPIMAGETOOL" | sha256sum --check --strict && chmod +x "$APPIMAGETOOL"
+```
 
 ```bash
 export XVFB=/tmp/opencode/xvfb/root/usr/bin/Xvfb
