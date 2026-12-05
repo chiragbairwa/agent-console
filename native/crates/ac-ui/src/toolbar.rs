@@ -241,10 +241,6 @@ pub enum Action {
 
 /// True when the app has a native screen for the action. For the other actions
 /// the app opens the web UI in the browser.
-pub fn is_native(a: Action) -> bool {
-    !matches!(a, Action::ViewFlow | Action::GroupByHost)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewMode {
     Terminals,

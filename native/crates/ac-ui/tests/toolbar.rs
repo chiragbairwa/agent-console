@@ -148,25 +148,6 @@ fn layout_requests_move_each_box() {
 }
 
 #[test]
-fn native_screens_and_browser_fallback() {
-    for a in [
-        Action::Version,
-        Action::ViewTerminals,
-        Action::Theme,
-        Action::Advisor,
-        Action::ImportSessions,
-        Action::Hosts,
-        Action::FitAll,
-        Action::AutoLayout,
-        Action::SelectAll,
-        Action::ClearSelection,
-        Action::ZoomIn,
-        Action::ZoomOut,
-    ] {
-        assert!(is_native(a), "{a:?} is native");
-    }
-    for a in [Action::ViewFlow, Action::GroupByHost] {
-        assert!(!is_native(a), "{a:?} opens the browser");
-    }
+fn zoom_step_is_shared_by_both_controls() {
     assert_eq!(ZOOM_STEP, 1.15);
 }
