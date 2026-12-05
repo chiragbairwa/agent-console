@@ -2820,6 +2820,44 @@ async fn start_check_a_normal_start_still_ends_idle() {
     assert_eq!((w.status, w.task.as_str()), (Status::Idle, "Restarted"));
 }
 
+// ---------- D7: Resume Last Session and Start Fresh on a stopped card ----------
+
+#[tokio::test(start_paused = true)]
+async fn restart_resume_last_session_of_a_stopped_worker_resumes_its_session_id() {
+    let c = Ctx::new();
+    let r = c.reg();
+    r.spawn(spawn_in("Nova", "/r/n")).await.unwrap();
+    r.update("nova", |w| w.session_id = Some("sess-9".into()));
+    r.stop("nova").await.unwrap();
+    assert_eq!(r.get("nova").unwrap().status, Status::Stopped);
+    let starts = c.tmux.of("newSession").len();
+    r.restart("nova", true).await.unwrap();
+    assert_eq!(c.tmux.of("newSession").len(), starts + 1);
+    let cmd = last_cmd(&c);
+    assert_eq!(cmd[index_of(&cmd, "--resume") + 1], "sess-9");
+    let w = r.get("nova").unwrap();
+    assert_eq!((w.status, w.task.as_str()), (Status::Idle, "Restarted"));
+    assert_eq!(w.session_id.as_deref(), Some("sess-9"));
+    assert!(acts(&r).contains(&"Restarted Nova.".to_string()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn restart_start_fresh_of_a_stopped_worker_starts_with_no_resume() {
+    let c = Ctx::new();
+    let r = c.reg();
+    r.spawn(spawn_in("Nova", "/r/n")).await.unwrap();
+    r.update("nova", |w| w.session_id = Some("sess-9".into()));
+    r.stop("nova").await.unwrap();
+    let kills = c.tmux.of("kill").len();
+    r.restart("nova", false).await.unwrap();
+    assert_eq!(c.tmux.of("kill").len(), kills + 1);
+    let cmd = last_cmd(&c);
+    assert!(!cmd.contains(&"--resume".to_string()), "{cmd:?}");
+    assert!(!cmd.contains(&"sess-9".to_string()), "{cmd:?}");
+    let w = r.get("nova").unwrap();
+    assert_eq!((w.status, w.task.as_str()), (Status::Idle, "Restarted"));
+}
+
 // ---------- Registry start check: the working folder ----------
 
 fn errno(code: i32) -> ReadDirFn {
