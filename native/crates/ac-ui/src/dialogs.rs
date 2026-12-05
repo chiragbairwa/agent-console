@@ -681,6 +681,11 @@ pub struct SendToHostDialog {
 impl EventEmitter<DialogEvent> for SendToHostDialog {}
 
 impl SendToHostDialog {
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
     pub fn new(
         tx: Sender<Command>,
         worker_id: String,
@@ -1083,6 +1088,11 @@ pub struct ImportDialog {
 impl EventEmitter<DialogEvent> for ImportDialog {}
 
 impl ImportDialog {
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
     pub fn new(tx: Sender<Command>, cx: &mut Context<Self>) -> Self {
         call(
             &tx,
@@ -1311,6 +1321,11 @@ pub struct SeatPicker {
 impl EventEmitter<DialogEvent> for SeatPicker {}
 
 impl SeatPicker {
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
     pub fn new(tx: Sender<Command>, kind: SeatKind, x: f32, y: f32) -> Self {
         SeatPicker {
             tx,

@@ -242,10 +242,7 @@ pub enum Action {
 /// True when the app has a native screen for the action. For the other actions
 /// the app opens the web UI in the browser.
 pub fn is_native(a: Action) -> bool {
-    !matches!(
-        a,
-        Action::ViewFlow | Action::Advisor | Action::ImportSessions | Action::GroupByHost
-    )
+    !matches!(a, Action::ViewFlow | Action::GroupByHost)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,7 +258,7 @@ pub struct ToolbarState {
     pub live: bool,
     pub view: ViewMode,
     /// The Advisor button is hidden until the app knows an advisor agent.
-    pub show_advisor: bool,
+    pub advisor_label: Option<String>,
     pub theme: ThemeMode,
     pub group_on: bool,
 }
@@ -485,13 +482,15 @@ pub fn toolbar<V: 'static>(
             "tb-all",
             "tb-clear",
         ][i];
-        if *action == Action::Advisor && !s.show_advisor {
-            continue;
-        }
-        let text: SharedString = if *action == Action::Theme {
-            s.theme.label().into()
-        } else {
-            (*label).into()
+        let text: SharedString = match action {
+            Action::Theme => s.theme.label().into(),
+            Action::Advisor => {
+                let Some(label) = &s.advisor_label else {
+                    continue;
+                };
+                label.clone().into()
+            }
+            _ => (*label).into(),
         };
         let on = *action == Action::GroupByHost && s.group_on;
         row = row.child(tb(t, id, text, on, *action, &handler, cx));

@@ -153,6 +153,8 @@ fn native_screens_and_browser_fallback() {
         Action::Version,
         Action::ViewTerminals,
         Action::Theme,
+        Action::Advisor,
+        Action::ImportSessions,
         Action::Hosts,
         Action::FitAll,
         Action::AutoLayout,
@@ -163,12 +165,7 @@ fn native_screens_and_browser_fallback() {
     ] {
         assert!(is_native(a), "{a:?} is native");
     }
-    for a in [
-        Action::ViewFlow,
-        Action::Advisor,
-        Action::ImportSessions,
-        Action::GroupByHost,
-    ] {
+    for a in [Action::ViewFlow, Action::GroupByHost] {
         assert!(!is_native(a), "{a:?} opens the browser");
     }
     assert_eq!(ZOOM_STEP, 1.15);

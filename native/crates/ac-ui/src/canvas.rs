@@ -21,6 +21,9 @@ use gpui::{
 
 use crate::add_worker::{AddWorker, AddWorkerEvent};
 use crate::camera::{Box2, Camera, Pt};
+use crate::dialogs::{
+    self, DialogEvent, HostChoice, ImportDialog, SeatKind, SeatPicker, SendToHostDialog,
+};
 use crate::files_view::{self, FilesEvent, FilesView, ViewerWorker};
 use crate::hosts_ui::{self, HostsDialog, HostsEvent};
 use crate::input::{InputEvent, TextInput};
@@ -97,8 +100,6 @@ enum PopKind {
     Link { a: String, b: String },
     /// The ⋯ More menu of a box.
     Node { id: String },
-    /// The agent picker of Add Reviewer….
-    Reviewer,
 }
 
 /// A popup on the canvas (web `.pop`). `x` and `y` are in canvas pixels.
@@ -117,7 +118,6 @@ struct Pop {
 enum RowAct {
     Cut(String, String),
     Node(Action),
-    Agent(&'static str),
 }
 
 struct Row {
@@ -176,6 +176,12 @@ fn paint_wires(
     }
 }
 
+enum OpenDialog {
+    Send(Entity<SendToHostDialog>),
+    Import(Entity<ImportDialog>),
+    Seat(Entity<SeatPicker>),
+}
+
 pub struct ConsoleApp {
     pub console: Console,
     cam: Camera,
@@ -210,6 +216,7 @@ pub struct ConsoleApp {
     files: Option<Entity<FilesView>>,
     hosts: Option<Entity<HostsDialog>>,
     pending_shell: Option<String>,
+    dialog: Option<OpenDialog>,
     /// The open popup: a wire menu, a box menu or the reviewer picker.
     pop: Option<Pop>,
     /// The pulse dots that run now: sender, receiver, start time.
@@ -291,6 +298,7 @@ impl ConsoleApp {
             files: None,
             hosts: None,
             pending_shell: None,
+            dialog: None,
             pop: None,
             pulses: Vec::new(),
             talking: HashMap::new(),
@@ -592,6 +600,90 @@ impl ConsoleApp {
         cx.notify();
     }
 
+    fn watch_dialog<T: gpui::EventEmitter<DialogEvent> + 'static>(
+        &self,
+        dialog: &Entity<T>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.subscribe_in(
+            dialog,
+            window,
+            |this, _, event: &DialogEvent, window, cx| match event {
+                DialogEvent::Close | DialogEvent::Done => this.close_dialog(window, cx),
+                DialogEvent::Error(text) => {
+                    this.console.apply(ac_client::StateEvent::Activity {
+                        item: ac_client::Activity {
+                            at: crate::flow::now_ms(),
+                            text: text.clone(),
+                        },
+                    });
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+    }
+
+    fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = None;
+        let focus = self
+            .focus
+            .as_ref()
+            .map(|f| f.read(cx).focus_handle_ref().clone())
+            .unwrap_or_else(|| self.handle.clone());
+        focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn open_seat(
+        &mut self,
+        kind: SeatKind,
+        x: f32,
+        y: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let size = window.viewport_size();
+        let x = x.clamp(0., (f32::from(size.width) - 240.).max(0.));
+        let y = y.clamp(0., (f32::from(size.height) - 210.).max(0.));
+        let seat = cx.new(|_| SeatPicker::new(self.tx.clone(), kind, x, y));
+        seat.update(cx, |s, cx| s.set_theme(self.theme, cx));
+        self.watch_dialog(&seat, window, cx);
+        self.dialog = Some(OpenDialog::Seat(seat));
+        self.handle.focus(window, cx);
+        cx.notify();
+    }
+
+    fn open_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(w) = self
+            .focused_id(cx)
+            .and_then(|id| self.console.workers.get(&id))
+        else {
+            return;
+        };
+        let Some(hosts) = &self.hosts else { return };
+        let choices = hosts
+            .read(cx)
+            .hosts()
+            .iter()
+            .map(|h| HostChoice {
+                id: h.id.clone(),
+                name: h.name.clone(),
+                state: h.state.clone(),
+                latency_ms: h.latency_ms.and_then(|ms| u32::try_from(ms).ok()),
+            })
+            .collect();
+        let dialog = cx.new(|cx| {
+            SendToHostDialog::new(self.tx.clone(), w.id.clone(), w.name.clone(), choices, cx)
+        });
+        dialog.update(cx, |d, cx| d.set_theme(self.theme, cx));
+        self.watch_dialog(&dialog, window, cx);
+        self.dialog = Some(OpenDialog::Send(dialog));
+        self.handle.focus(window, cx);
+        cx.notify();
+    }
+
     fn init_hosts(&mut self, window: &Window, cx: &mut Context<Self>) {
         let hosts = cx.new(|cx| HostsDialog::new(self.tx.clone(), cx));
         hosts.update(cx, |h, cx| {
@@ -849,6 +941,17 @@ impl ConsoleApp {
 
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if self.dialog.is_some() {
+            if k.key == "escape" {
+                match &self.dialog {
+                    Some(OpenDialog::Send(d)) => d.update(cx, |d, cx| d.cancel(cx)),
+                    Some(OpenDialog::Import(d)) => d.update(cx, |d, cx| d.cancel(cx)),
+                    _ => self.close_dialog(window, cx),
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
         if k.key == "escape"
             && let Some(hosts) = &self.hosts
             && hosts.read(cx).is_open()
@@ -1348,17 +1451,6 @@ impl ConsoleApp {
                     .collect();
                 (menus::caption(w.is_linked(), w.pid), rows)
             }
-            PopKind::Reviewer => (
-                Some(menus::REVIEWER_CAPTION.into()),
-                menus::REVIEWER_AGENTS
-                    .iter()
-                    .map(|a| Row {
-                        label: format!("{} {}", a.icon, a.label),
-                        danger: false,
-                        act: RowAct::Agent(a.id),
-                    })
-                    .collect(),
-            ),
         })
     }
 
@@ -1433,11 +1525,6 @@ impl ConsoleApp {
                 let (p, body) = links::cut_body(&a, &b);
                 self.post(p, body);
             }
-            RowAct::Agent(agent) => {
-                self.pop = None;
-                let (p, body) = menus::add_reviewer_request(agent);
-                self.post(p, body);
-            }
             RowAct::Node(action) => self.node_action(action, window, cx),
         }
         cx.notify();
@@ -1495,13 +1582,8 @@ impl ConsoleApp {
                 }
             }
             Action::AddReviewer => {
-                self.pop = Some(Pop {
-                    x,
-                    y,
-                    kind: PopKind::Reviewer,
-                    armed: None,
-                    moving: false,
-                });
+                let (ox, oy, _, _) = self.area.get();
+                self.open_seat(SeatKind::Reviewer, x + ox, y + oy, window, cx);
             }
             _ => {
                 if let Some((path, body)) = menus::request(action, &id, w.pid) {
@@ -1618,6 +1700,20 @@ impl ConsoleApp {
                         );
                     })),
             );
+        let bar = bar.when(
+            w.kind.as_deref() != Some("shell")
+                && w.host.as_deref().is_none_or(|h| h == "local")
+                && self
+                    .hosts
+                    .as_ref()
+                    .is_some_and(|h| !h.read(cx).hosts().is_empty()),
+            |bar| {
+                bar.child(
+                    self.button("send-host", "Send to Host…", false)
+                        .on_click(cx.listener(|this, _, window, cx| this.open_send(window, cx))),
+                )
+            },
+        );
         let c = &self.console;
         let con = c
             .links
@@ -2069,7 +2165,14 @@ impl ConsoleApp {
             version,
             live: self.conn == ConnState::Up,
             view: ViewMode::Terminals,
-            show_advisor: self.console.workers.contains_key("advisor"),
+            advisor_label: self.console.workers.get("advisor").map(|w| {
+                let agent = w.agent.as_deref().unwrap_or("claude");
+                menus::REVIEWER_AGENTS
+                    .iter()
+                    .find(|a| a.id == agent)
+                    .map(|a| dialogs::advisor_button_label(a.icon, a.label))
+                    .unwrap_or_else(|| format!("Advisor: {agent} ▾"))
+            }),
             theme: self.theme_mode,
             group_on: false,
         };
@@ -2107,6 +2210,28 @@ impl ConsoleApp {
             return;
         }
         match a {
+            A::Advisor => {
+                let current = self
+                    .console
+                    .workers
+                    .get("advisor")
+                    .and_then(|w| w.agent.clone())
+                    .or_else(|| Some("claude".into()));
+                self.open_seat(
+                    SeatKind::Advisor { current },
+                    16.,
+                    self.area.get().1,
+                    window,
+                    cx,
+                );
+            }
+            A::ImportSessions => {
+                let dialog = cx.new(|cx| ImportDialog::new(self.tx.clone(), cx));
+                dialog.update(cx, |d, cx| d.set_theme(self.theme, cx));
+                self.watch_dialog(&dialog, window, cx);
+                self.dialog = Some(OpenDialog::Import(dialog));
+                self.handle.focus(window, cx);
+            }
             A::Hosts => {
                 if self.hosts.is_none() {
                     self.init_hosts(window, cx);
@@ -2342,6 +2467,21 @@ impl Render for ConsoleApp {
                 .child(aside),
         )
         .child(cmdbar)
+        .children(self.dialog.as_ref().map(|d| {
+            let view = match d {
+                OpenDialog::Send(d) => d.clone().into_any_element(),
+                OpenDialog::Import(d) => d.clone().into_any_element(),
+                OpenDialog::Seat(d) => d.clone().into_any_element(),
+            };
+            div()
+                .id("dialog-overlay")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .child(view)
+        }))
         .children(
             self.hosts
                 .as_ref()
