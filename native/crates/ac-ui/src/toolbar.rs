@@ -235,6 +235,8 @@ pub enum Action {
     GroupByHost,
     SelectAll,
     ClearSelection,
+    /// Ask first, then stop every session on the canvas (`POST /api/stop-all`).
+    StopAll,
     ZoomIn,
     ZoomOut,
 }
@@ -290,7 +292,15 @@ pub const BUTTONS: &[(Action, &str, &str)] = &[
     ),
     (Action::SelectAll, "Select All", "Select all workers (A)"),
     (Action::ClearSelection, "Clear Selection", ""),
+    (
+        Action::StopAll,
+        "Stop All",
+        "Stop all the AI sessions and tmux terminals on the canvas",
+    ),
 ];
+
+/// The text of the Stop All confirmation. The web page shows the same text.
+pub const STOP_ALL_TEXT: &str = "This will stop all the AI sessions and tmux terminals currently opened in the canvas. Linked sessions in your own terminal tabs keep running. You can restart each box later.";
 
 /// The text of the connection pill.
 pub fn conn_text(live: bool) -> &'static str {
@@ -420,23 +430,33 @@ pub fn toolbar<V: 'static>(
         .rounded(px(7.))
         .border_1()
         .border_color(t.line)
-        .child(seg_button(
-            t,
-            "tb-term",
-            "Terminals",
-            s.view == ViewMode::Terminals,
-            Action::ViewTerminals,
-            &handler,
-            cx,
+        .child(crate::frame::segment(
+            seg_button(
+                t,
+                "tb-term",
+                "Terminals",
+                s.view == ViewMode::Terminals,
+                Action::ViewTerminals,
+                &handler,
+                cx,
+            ),
+            0,
+            2,
+            6.,
         ))
-        .child(seg_button(
-            t,
-            "tb-flow",
-            "Flow",
-            s.view == ViewMode::Flow,
-            Action::ViewFlow,
-            &handler,
-            cx,
+        .child(crate::frame::segment(
+            seg_button(
+                t,
+                "tb-flow",
+                "Flow",
+                s.view == ViewMode::Flow,
+                Action::ViewFlow,
+                &handler,
+                cx,
+            ),
+            1,
+            2,
+            6.,
         ));
     let mut row = div()
         .flex()
@@ -477,6 +497,7 @@ pub fn toolbar<V: 'static>(
             "tb-group",
             "tb-all",
             "tb-clear",
+            "tb-stopall",
         ][i];
         let text: SharedString = match action {
             Action::Theme => s.theme.label().into(),
@@ -489,7 +510,12 @@ pub fn toolbar<V: 'static>(
             _ => (*label).into(),
         };
         let on = *action == Action::GroupByHost && s.group_on;
-        row = row.child(tb(t, id, text, on, *action, &handler, cx));
+        let b = tb(t, id, text, on, *action, &handler, cx);
+        row = row.child(if *action == Action::StopAll {
+            b.text_color(t.warn).border_color(t.warn)
+        } else {
+            b
+        });
     }
     row.child(
         div()

@@ -96,6 +96,9 @@ export function startServer(o: ServerOpts): Server<WsData> {
     switch (route) {
       case 'GET /api/health': return json({ ok: true });
       case 'GET /api/state': return json(reg.snapshot());
+      case 'POST /api/stop-all': {
+        try { return json(await reg.stopAll()); } catch (e) { return json({ error: (e as Error).message }, 409); }
+      }
       case 'GET /api/dirs': {
         const rl = remoteOf(url);
         if (rl instanceof Response) return rl;

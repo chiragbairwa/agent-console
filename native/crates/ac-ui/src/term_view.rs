@@ -444,8 +444,28 @@ pub fn row_runs(
     cursor_col: Option<u16>,
     base: &Font,
 ) -> (String, Vec<TextRun>) {
+    let (text, runs, _) = row_runs_at(cells, cursor_col, base);
+    (text, runs)
+}
+
+/// The grid place of one style run: the first column and the number of columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunCols {
+    pub col: u16,
+    pub span: u16,
+}
+
+/// `row_runs`, plus the grid columns of each run. The view places each run at its column, so
+/// a change of style (a selection, an italic word) never moves the text after it: the shaped
+/// width of a run can differ a little from its number of cells.
+pub fn row_runs_at(
+    cells: impl Iterator<Item = Cell>,
+    cursor_col: Option<u16>,
+    base: &Font,
+) -> (String, Vec<TextRun>, Vec<RunCols>) {
     let mut text = String::new();
     let mut runs: Vec<TextRun> = Vec::new();
+    let mut cols: Vec<RunCols> = Vec::new();
     let mut last: Option<(Rgb, Rgb, bool, bool, bool)> = None;
     for mut c in cells {
         if cursor_col == Some(c.col) {
@@ -455,9 +475,22 @@ pub fn row_runs(
         let key = (c.fg, c.bg, c.bold, c.italic, c.underline);
         let len = ch.len_utf8();
         text.push(ch);
+        // A run reaches to the column of this cell: a wide character before it takes two.
+        if let Some(rc) = cols.last_mut() {
+            rc.span = c.col.saturating_sub(rc.col);
+        }
         match (last, runs.last_mut()) {
-            (Some(k), Some(r)) if k == key => r.len += len,
+            (Some(k), Some(r)) if k == key => {
+                r.len += len;
+                if let Some(rc) = cols.last_mut() {
+                    rc.span += 1;
+                }
+            }
             _ => {
+                cols.push(RunCols {
+                    col: c.col,
+                    span: 1,
+                });
                 let mut f = base.clone();
                 if c.bold {
                     f.weight = gpui::FontWeight::BOLD;
@@ -481,7 +514,7 @@ pub fn row_runs(
             }
         }
     }
-    (text, runs)
+    (text, runs, cols)
 }
 
 /// Quote native file paths as shell words. Control characters could end a paste.
@@ -514,28 +547,58 @@ impl Render for TermView {
         let lh: Pixels = px(line_height(self.font_size) * self.scale);
         let (ccol, crow) = self.grid.cursor();
         let origin = self.origin.clone();
+        let cw = cell_width(size, window);
         let rows = (0..self.grid.rows()).map(|r| {
             let cursor = (r == crow && self.grid.cursor_visible() && !self.grid.is_scrolled())
                 .then_some(ccol);
-            let (text, runs) = row_runs(self.grid.cells(r), cursor, &base);
+            let (text, runs, cols) = row_runs_at(self.grid.cells(r), cursor, &base);
             let links = if matches!(self.fit, Fit::Window { .. }) {
                 crate::files_view::doc_link_ranges(&text)
             } else {
                 Vec::new()
             };
-            let styled = StyledText::new(text).with_runs(runs);
-            let content = if links.is_empty() {
-                styled.into_any_element()
-            } else {
-                let (ranges, paths): (Vec<_>, Vec<_>) = links.into_iter().unzip();
-                let me = cx.entity();
-                gpui::InteractiveText::new(("doc-row", r as usize), styled)
-                    .on_click(ranges, move |i, _, cx| {
-                        me.update(cx, |_, cx| cx.emit(OpenDocument(paths[i].clone())));
+            // Each run sits at its grid column, with a background of exactly its cells.
+            let mut start = 0;
+            let mut row = div().relative().h(lh).w_full().whitespace_nowrap();
+            for (i, (mut run, rc)) in runs.into_iter().zip(cols).enumerate() {
+                let end = start + run.len;
+                let slice = text[start..end].to_string();
+                let bg = run.background_color.take();
+                let styled = StyledText::new(slice).with_runs(vec![run]);
+                // The parts of the links in this run, in the bytes of the run.
+                let (ranges, paths): (Vec<_>, Vec<_>) = links
+                    .iter()
+                    .filter(|(l, _)| l.start < end && l.end > start)
+                    .map(|(l, p)| {
+                        (
+                            l.start.max(start) - start..l.end.min(end) - start,
+                            p.clone(),
+                        )
                     })
-                    .into_any_element()
-            };
-            div().h(lh).whitespace_nowrap().child(content)
+                    .unzip();
+                let content = if ranges.is_empty() {
+                    styled.into_any_element()
+                } else {
+                    let me = cx.entity();
+                    gpui::InteractiveText::new(("doc-run", r as usize * 4096 + i), styled)
+                        .on_click(ranges, move |k, _, cx| {
+                            me.update(cx, |_, cx| cx.emit(OpenDocument(paths[k].clone())));
+                        })
+                        .into_any_element()
+                };
+                row = row.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(rc.col as f32 * cw))
+                        .w(px(rc.span as f32 * cw))
+                        .h(lh)
+                        .when_some(bg, |d, bg| d.bg(bg))
+                        .child(content),
+                );
+                start = end;
+            }
+            row
         });
         div()
             .id("term")
@@ -558,6 +621,9 @@ impl Render for TermView {
             .overflow_hidden()
             .p(px(4. * self.scale))
             .bg(hsla(ac_term::DEFAULT_BG))
+            // The same radius as the terminal area of a box. GPUI does not clip to the rounded
+            // corners of a parent, so this background rounds its own corners.
+            .rounded(px(6. * self.scale))
             .font(base.clone())
             .text_size(px(size))
             .line_height(lh)

@@ -928,6 +928,14 @@ $('#bLayout').onclick = () => {
 };
 $('#bSelAll').onclick = () => { for (const w of workers.values()) if (w.role === 'worker') sel.add(w.id); renderAll(); };
 $('#bClear').onclick = () => { sel.clear(); renderAll(); };
+/** The text of the Stop All confirmation. The native app shows the same text. */
+const STOP_ALL_TEXT = 'This will stop all the AI sessions and tmux terminals currently opened in the canvas. '
+  + 'Linked sessions in your own terminal tabs keep running. You can restart each box later.';
+$('#bStopAll').onclick = async () => {
+  if (!confirm(`Stop all sessions?\n\n${STOP_ALL_TEXT}`)) return;
+  const r = await api('/api/stop-all', {});
+  if (r.ok) { const res = await r.json() as { failed: { id: string; error: string }[] }; for (const f of res.failed) feed(`Error: ${f.id}: ${f.error}`); }
+};
 $('#zIn').onclick = () => canvas.zoomAt(1.15);
 $('#zOut').onclick = () => canvas.zoomAt(1 / 1.15);
 

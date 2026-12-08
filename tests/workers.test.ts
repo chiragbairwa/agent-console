@@ -84,6 +84,39 @@ describe('Registry.deliver (queue)', () => {
     expect(events.some(e => e.t === 'pulse' && e.from === 'atlas' && e.to === 'nova')).toBe(true);
   });
 
+  test('holds messages while Claude asks to trust the folder, then sends them when the dialog is gone', async () => {
+    // A fresh install: the trust dialog defaults to "No, exit", so a typed Enter ended the advisor.
+    const r = new Registry(tmux.asTmux(), loadConfig(), {
+      bin: ['/bin/ac'], url: 'http://x', token: 't', inheritedOtelAttrs: '', ...START_OK,
+      now: () => now, exec: async () => {}, trustPollMs: 5,
+    });
+    await r.spawn({ name: 'Nova', repo: '/r/s' });
+    tmux.screen = ' Accessing workspace:\n /r/s\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel\n';
+    expect(await r.deliver('you', 'nova', 'first')).toBe('queued');
+    expect(await r.deliver('advisor', 'nova', 'second')).toBe('queued');
+    expect(tmux.of('sendText')).toHaveLength(0);
+    expect(r.needs().filter(n => n.id === 'nova' && /trust this folder/.test(n.text))).toHaveLength(1);
+
+    tmux.screen = '────────────────────────\n> \n────────────────────────\n'; // the user trusted the folder
+    await Bun.sleep(40);
+    expect(tmux.of('sendText').map(c => c.args[1])).toEqual(['first', '[from advisor] second']);
+    expect(r.needs().filter(n => n.id === 'nova')).toHaveLength(0);
+  });
+
+  test('stopAll stops every running session on the canvas and skips stopped ones', async () => {
+    const r = mkReg();
+    await r.spawn({ name: 'Nova', repo: '/r/s' });
+    await r.spawn({ name: 'Atlas', repo: '/r/b' });
+    await r.spawn({ name: 'Vega', repo: '/r/v' });
+    await r.stop('vega');
+    tmux.calls = [];
+    const res = await r.stopAll();
+    expect(res).toEqual({ stopped: ['nova', 'atlas'], failed: [] });
+    expect(tmux.of('kill').map(c => c.args[0])).toEqual(['ac-nova', 'ac-atlas']);
+    expect(r.workers().every(w => w.status === 'stopped')).toBe(true);
+    expect(events.some(e => e.t === 'activity' && /Stop All: stopped 2 session/.test(e.item.text))).toBe(true);
+  });
+
   test('text from the user is sent without a prefix', async () => {
     const r = mkReg();
     await r.spawn({ name: 'Nova', repo: '/r/s' });

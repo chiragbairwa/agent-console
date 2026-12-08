@@ -123,7 +123,7 @@ use std::cell::Cell;
 
 use gpui::{
     AnyElement, Bounds, Corners, CursorStyle, Decorations, Div, HitboxBehavior, Hsla, MouseButton,
-    Stateful, Window, canvas, div, point, prelude::*, px,
+    Pixels, Stateful, Window, canvas, div, point, prelude::*, px,
 };
 
 use crate::theme::Theme;
@@ -152,18 +152,54 @@ fn size_of_window(window: &Window) -> (f32, f32) {
     (f32::from(s.width), f32::from(s.height))
 }
 
+/// The corner radii for the content inside the frame. GPUI clips a child to a rectangle, not to
+/// rounded corners, so a filled element at a window corner must round that corner itself. The
+/// radius is 1 px smaller than the frame, for its border. Zero with a desktop frame or a tiled side.
+pub fn content_radii(window: &Window) -> Corners<Pixels> {
+    if !matches!(window.window_decorations(), Decorations::Client { .. }) {
+        return Corners::default();
+    }
+    corner_radii(tiling_of(window), ROUNDING - 1.)
+}
+
+/// Round the four corners of an element with the radii of `content_radii`.
+pub fn round<E: Styled>(e: E, r: Corners<Pixels>) -> E {
+    e.rounded_tl(r.top_left)
+        .rounded_tr(r.top_right)
+        .rounded_bl(r.bottom_left)
+        .rounded_br(r.bottom_right)
+}
+
+/// The corners of segment `i` of `n` in a row with rounded ends: the first rounds its left
+/// corners and the last its right corners. GPUI clips a child to a rectangle, so a filled
+/// segment paints over the rounded border of the row without this. `radius` is the radius of
+/// the row minus its border.
+pub fn segment<E: Styled>(e: E, i: usize, n: usize, radius: f32) -> E {
+    let e = if i == 0 { e.rounded_l(px(radius)) } else { e };
+    if i + 1 == n {
+        e.rounded_r(px(radius))
+    } else {
+        e
+    }
+}
+
+/// The radius of each corner: zero when one of its two sides is tiled.
+pub fn corner_radii(tiling: Tiling, radius: f32) -> Corners<Pixels> {
+    let r = |tiled: bool| if tiled { px(0.) } else { px(radius) };
+    Corners {
+        top_left: r(tiling.top || tiling.left),
+        top_right: r(tiling.top || tiling.right),
+        bottom_left: r(tiling.bottom || tiling.left),
+        bottom_right: r(tiling.bottom || tiling.right),
+    }
+}
+
 /// Wrap the whole window content in the frame: a transparent band for the shadow and the resize
 /// edges, then a border with rounded corners. With a desktop frame, the content is returned as is.
 pub fn decorate(content: AnyElement, window: &mut Window, t: &Theme) -> Stateful<Div> {
     let client = matches!(window.window_decorations(), Decorations::Client { .. });
     let tiling = tiling_of(window);
-    let r = |tiled: bool| if tiled { px(0.) } else { px(ROUNDING) };
-    let radii = Corners {
-        top_left: r(tiling.top || tiling.left),
-        top_right: r(tiling.top || tiling.right),
-        bottom_left: r(tiling.bottom || tiling.left),
-        bottom_right: r(tiling.bottom || tiling.right),
-    };
+    let radii = corner_radii(tiling, ROUNDING);
     if client {
         window.set_client_inset(px(INSET));
         window.set_client_corner_radii(radii);

@@ -646,6 +646,64 @@ async fn registry_deliver_sends_directly_to_an_idle_worker_with_a_from_prefix_an
 }
 
 #[tokio::test(start_paused = true)]
+async fn registry_deliver_holds_messages_while_claude_asks_to_trust_the_folder() {
+    // A fresh install: the trust dialog defaults to "No, exit", so a typed Enter ended the advisor.
+    let c = Ctx::new();
+    let mut o = c.opts();
+    o.trust_poll_ms = Some(5);
+    let r = c.build(c.tmux.clone(), c.cfg(), o);
+    r.spawn(spawn_in("Nova", "/r/s")).await.unwrap();
+    c.tmux.inner.set_screen(
+        " Accessing workspace:\n /r/s\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel\n",
+    );
+    assert_eq!(
+        r.deliver("you", "nova", "first").await.unwrap(),
+        Delivery::Queued
+    );
+    assert_eq!(
+        r.deliver("advisor", "nova", "second").await.unwrap(),
+        Delivery::Queued
+    );
+    assert!(sends(&c).is_empty());
+    let held = |r: &Registry| {
+        r.needs()
+            .iter()
+            .filter(|n| n.id == "nova" && n.text == ac_core::workers::TRUST_NEED)
+            .count()
+    };
+    assert_eq!(held(&r), 1);
+
+    // The user trusted the folder: the input box is back.
+    c.tmux
+        .inner
+        .set_screen("────────────────────────\n> \n────────────────────────\n");
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let texts: Vec<_> = sends(&c).iter().map(|s| s.args[1].clone()).collect();
+    assert_eq!(texts, vec![json!("first"), json!("[from advisor] second")]);
+    assert_eq!(held(&r), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn registry_stop_all_stops_every_running_session_and_skips_stopped_ones() {
+    let c = Ctx::new();
+    let r = c.reg();
+    r.spawn(spawn_in("Nova", "/r/s")).await.unwrap();
+    r.spawn(spawn_in("Atlas", "/r/b")).await.unwrap();
+    r.spawn(spawn_in("Vega", "/r/v")).await.unwrap();
+    r.stop("vega").await.unwrap();
+    let before = c.tmux.of("kill").len();
+    let res = r.stop_all().await.unwrap();
+    assert_eq!(res.stopped, vec!["nova".to_string(), "atlas".to_string()]);
+    assert!(res.failed.is_empty());
+    let kills: Vec<_> = c.tmux.of("kill")[before..]
+        .iter()
+        .map(|k| k.args[0].clone())
+        .collect();
+    assert_eq!(kills, vec![json!("ac-nova"), json!("ac-atlas")]);
+    assert!(r.workers().iter().all(|w| w.status == Status::Stopped));
+}
+
+#[tokio::test(start_paused = true)]
 async fn registry_deliver_text_from_the_user_is_sent_without_a_prefix() {
     let c = Ctx::new();
     let r = c.reg();

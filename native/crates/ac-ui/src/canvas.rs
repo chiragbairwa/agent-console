@@ -55,6 +55,8 @@ pub const TOP_H: f32 = 40.;
 pub const CMD_H: f32 = 44.;
 /// The side panel width, in screen pixels.
 pub const ASIDE_W: f32 = 300.;
+/// The height of the Activity list in the side panel. The list scrolls inside it.
+const ACTIVITY_H: f32 = 260.;
 
 /// The world size of a box with no saved size: the BASE terminal at the tile font.
 pub fn default_box(cell_w: f32) -> (f32, f32) {
@@ -254,6 +256,8 @@ pub struct ConsoleApp {
     hosts: Option<Entity<HostsDialog>>,
     pending_shell: Option<String>,
     dialog: Option<OpenDialog>,
+    /// The Stop All confirmation is open.
+    stop_all_confirm: bool,
     view: ViewMode,
     flipped: HashSet<String>,
     lanes: Option<Vec<Lane>>,
@@ -351,6 +355,7 @@ impl ConsoleApp {
             hosts: None,
             pending_shell: None,
             dialog: None,
+            stop_all_confirm: false,
             view: if store.get_item("ac.view").ok().flatten().as_deref() == Some("flow") {
                 ViewMode::Flow
             } else {
@@ -2555,16 +2560,22 @@ impl ConsoleApp {
                     )
                 }),
         );
-        let feed = self
-            .section("Activity")
-            .children(c.activity.iter().rev().take(200).map(|a| {
-                div()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(t.line)
-                    .text_size(px(12.))
-                    .child(format!("{}  {}", hhmm(a.at), a.text))
-            }));
+        // A fixed height with its own scroll: a long feed must not push Needs You out of view.
+        let feed = self.section("Activity").child(
+            div()
+                .id("activity-list")
+                .h(px(ACTIVITY_H))
+                .flex_none()
+                .overflow_y_scroll()
+                .children(c.activity.iter().rev().take(200).map(|a| {
+                    div()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(t.line)
+                        .text_size(px(12.))
+                        .child(format!("{}  {}", hhmm(a.at), a.text))
+                })),
+        );
         div()
             .id("aside")
             .w(px(ASIDE_W))
@@ -2585,6 +2596,79 @@ impl ConsoleApp {
             .into_any_element()
     }
 
+    /// The Stop All confirmation: a dim layer over the window and a card with Cancel and Stop All.
+    fn render_stop_all(
+        &self,
+        radii: gpui::Corners<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let t = &self.theme;
+        let button = |id: &'static str, label: &'static str, color: gpui::Hsla| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .py(px(5.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(color)
+                .text_color(color)
+                .cursor_pointer()
+                .child(label)
+        };
+        div()
+            .id("stop-all-overlay")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .map(|d| crate::frame::round(d, radii))
+            .bg(gpui::black().opacity(0.45))
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(440.))
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .bg(t.panel)
+                    .border_1()
+                    .border_color(t.warn)
+                    .rounded(px(10.))
+                    .shadow_lg()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(15.))
+                            .child("Stop all sessions?"),
+                    )
+                    .child(div().text_size(px(13.)).child(toolbar::STOP_ALL_TEXT))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(button("stop-all-cancel", "Cancel", t.ink).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.stop_all_confirm = false;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(button("stop-all-ok", "Stop All", t.warn).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.stop_all_confirm = false;
+                                    this.post("/api/stop-all".into(), serde_json::json!({}));
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn answer(&mut self, nid: &str, text: String) {
         if needs::answer_ok(&text) {
             let (p, b) = needs::need_action(nid, NeedAction::Answer(text));
@@ -2593,7 +2677,7 @@ impl ConsoleApp {
     }
 
     /// The command bar of web/index.html `#cmdForm`.
-    fn render_cmd(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_cmd(&mut self, bl: Pixels, br: Pixels, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = &self.theme;
         let names: Vec<String> = self
             .sel
@@ -2608,6 +2692,8 @@ impl ConsoleApp {
             .h(px(CMD_H))
             .px_3()
             .bg(t.panel)
+            .rounded_bl(bl)
+            .rounded_br(br)
             .border_t_1()
             .border_color(t.line)
             .child(div().text_color(t.accent).text_size(px(13.)).child(label))
@@ -2635,7 +2721,7 @@ impl ConsoleApp {
     }
 
     /// The top bar of web/index.html (`toolbar::toolbar`), with Open in Browser at the end.
-    fn render_top(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_top(&self, top_left: Pixels, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = &self.theme;
         let version = match self.console.version.as_deref() {
             // The app shows the server's web version, so the label is never stale.
@@ -2665,6 +2751,7 @@ impl ConsoleApp {
         toolbar::toolbar(t, &state, cx, |this: &mut Self, a, window, cx| {
             this.on_toolbar(a, window, cx)
         })
+        .rounded_tl(top_left)
         .when(self.focus.is_some() || self.sel.len() == 1, |row| {
             row.child(
                 self.button("toolbar-files", "Files", self.files.is_some())
@@ -2705,6 +2792,8 @@ impl ConsoleApp {
             .items_start()
             // The same panel colour and bottom line as the toolbar, so the bar reaches the edge.
             .bg(self.theme.panel)
+            .rounded_tl(crate::frame::content_radii(window).top_left)
+            .rounded_tr(crate::frame::content_radii(window).top_right)
             .border_b_1()
             .border_color(self.theme.line)
             .child(div().flex_1().min_w_0().child(toolbar))
@@ -2816,6 +2905,7 @@ impl ConsoleApp {
                     .collect();
             }
             A::ClearSelection => self.sel.clear(),
+            A::StopAll => self.stop_all_confirm = true,
             A::ZoomIn | A::ZoomOut => {
                 let f = if a == A::ZoomIn {
                     toolbar::ZOOM_STEP
@@ -2959,6 +3049,7 @@ impl Render for ConsoleApp {
                 .flex()
                 .flex_col()
                 .bg(self.theme.bg)
+                .map(|d| crate::frame::round(d, crate::frame::content_radii(window)))
                 .text_color(self.theme.ink)
                 .font_family(".SystemUIFont")
                 .child(title)
@@ -3004,7 +3095,9 @@ impl Render for ConsoleApp {
             }
         }
         let t = &self.theme;
-        let top = self.render_top(cx);
+        // The window frame has rounded corners: the elements at a corner round it themselves.
+        let radii = crate::frame::content_radii(window);
+        let top = self.render_top(radii.top_left, cx);
         let top = self.render_titlebar(top, window, cx);
         let root = div()
             .relative()
@@ -3015,6 +3108,7 @@ impl Render for ConsoleApp {
             .flex()
             .flex_col()
             .bg(t.bg)
+            .map(|d| crate::frame::round(d, radii))
             .text_color(t.ink)
             .font_family(".SystemUIFont")
             .child(top)
@@ -3051,7 +3145,7 @@ impl Render for ConsoleApp {
         )
         .absolute()
         .size_full();
-        let cmdbar = self.render_cmd(cx);
+        let cmdbar = self.render_cmd(radii.bottom_left, radii.bottom_right, cx);
         let body = root
             .child(
                 div()
@@ -3083,6 +3177,7 @@ impl Render for ConsoleApp {
                     .top_0()
                     .left_0()
                     .size_full()
+                    .map(|d| crate::frame::round(d, radii))
                     .occlude()
                     .child(view)
             }))
@@ -3092,7 +3187,11 @@ impl Render for ConsoleApp {
                     .filter(|h| h.read(cx).is_open())
                     .cloned(),
             )
-            .children(self.add_worker.as_ref().and_then(|f| f.read(cx).dialog()));
+            .children(self.add_worker.as_ref().and_then(|f| f.read(cx).dialog()))
+            .children(
+                self.stop_all_confirm
+                    .then(|| self.render_stop_all(radii, cx)),
+            );
         let theme = self.theme;
         crate::frame::decorate(body.into_any_element(), window, &theme)
     }

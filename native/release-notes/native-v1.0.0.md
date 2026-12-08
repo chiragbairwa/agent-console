@@ -26,6 +26,14 @@ Agent Console is now **Ayojak** (Hindi: planner, organiser). This is the first 1
 2. The old binary reads `~/.config/agent-console`. The link points it to `~/.config/ayojak`, so the settings, the token, the hosts and the sessions are there.
 3. To undo the folder move fully: stop the console, delete the link `~/.config/agent-console`, then rename `~/.config/ayojak` to `~/.config/agent-console`.
 
+## Fixes and additions
+
+- **Stop All.** A new toolbar button stops all the AI sessions and tmux terminals on the canvas. It asks first. Linked sessions in your own terminal tabs keep running. The server route is `POST /api/stop-all`.
+- **Advisor on a new install.** Claude Code asks if you trust the folder on the first start. The console sent the first message into that dialog, and its Enter selected "No, exit". Now the console holds the messages, shows a "Needs You" item, and sends the messages when you answer the dialog.
+- **Activity list.** The Activity list has a fixed height and its own scroll. A long list no longer pushes "Needs You" out of view.
+- **Rounded corners.** The window corners, the segmented switches and the host card strip are now correctly rounded.
+- **Text selection in a terminal.** Each style run of a terminal row now sits at its grid column. A selection or an italic word no longer moves the text after it.
+
 ## Desktop (from the planned v0.4.0)
 
 - The Rust console service runs in the desktop process when no compatible server runs. The bundled binary also gives the CLI. The service includes the embedded browser interface (`ayojak open --browser`).

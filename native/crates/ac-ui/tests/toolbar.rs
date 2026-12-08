@@ -107,7 +107,8 @@ fn labels_and_theme_cycle() {
             "Auto Layout",
             "Group by Host",
             "Select All",
-            "Clear Selection"
+            "Clear Selection",
+            "Stop All"
         ]
     );
     assert_eq!(ThemeMode::Auto.next(), ThemeMode::Light);

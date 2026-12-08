@@ -35,7 +35,7 @@ use crate::slug::{slugify, unique_id};
 use crate::ssh::{BoxFut, HostLink};
 use crate::steps::{StepTrack, empty_track};
 use crate::store::Store;
-use crate::tmux::{CaptureOpts, TmuxApi};
+use crate::tmux::{CaptureOpts, TmuxApi, has_trust_prompt};
 use crate::types::{
     Activity, By, Config, Kind, Link, LinkState, Need, NeedKind, Role, State, StateEvent, Status,
     Template, Worker,
@@ -103,6 +103,8 @@ pub struct RegistryOpts {
     pub which: Option<WhichFn>,
     /// How long a local start waits before it checks that the session still runs. Default 1500 ms.
     pub start_check_ms: Option<u64>,
+    /// How often the console looks again at a folder trust dialog. Default 2000 ms.
+    pub trust_poll_ms: Option<u64>,
     /// True when a session has a local transcript, for resume. Default: a search in the Claude projects folder.
     pub transcript_exists: Option<crate::agents::types::HasTranscript>,
     /// Reads a working folder before a local start. Default: `std::fs::read_dir`.
@@ -138,6 +140,7 @@ impl RegistryOpts {
             cmdline_of: None,
             which: None,
             start_check_ms: None,
+            trust_poll_ms: None,
             transcript_exists: None,
             read_dir: None,
             platform: None,
@@ -284,6 +287,20 @@ pub struct NeedResult {
     pub text: Option<String>,
 }
 
+/// The result of `stop_all`.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct StopAll {
+    pub stopped: Vec<String>,
+    pub failed: Vec<StopFailure>,
+}
+
+/// A session that `stop_all` could not stop.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct StopFailure {
+    pub id: String,
+    pub error: String,
+}
+
 /// A need to add. The registry sets `nid` and `created_at`.
 #[derive(Clone, Debug)]
 pub struct NewNeed {
@@ -320,7 +337,13 @@ struct Inner {
     pending_tools: HashSet<String>,
     reserved_ids: HashSet<String>,
     swap_settle_ms: Option<u64>,
+    /// Sessions that show the folder trust dialog. Their messages wait until the user answers.
+    trust_watch: HashSet<String>,
 }
+
+/// The text of the need while Claude Code asks if the user trusts the folder.
+pub const TRUST_NEED: &str = "Claude asks if you trust this folder. Open the box and answer in the terminal. Messages wait until then.";
+const TRUST_POLL_MS: u64 = 2000;
 
 struct Shared {
     cfg: Config,
@@ -1321,6 +1344,38 @@ impl Registry {
         self.activity(&format!("Stopped {}.", w.name));
         self.touch_id(id);
         Ok(())
+    }
+
+    /// Stop every session on the canvas: the workers, the advisor, the reviewer and the shell
+    /// boxes, on this computer and on the hosts. A linked card runs in the user's own terminal
+    /// tab, so it keeps running. One failed stop does not stop the others.
+    pub async fn stop_all(&self) -> Result<StopAll> {
+        if self.g().swapping {
+            bail!("a swap is already running");
+        }
+        let mut out = StopAll::default();
+        for w in self.workers() {
+            if w.kind == Some(Kind::Linked) || w.status == Status::Stopped {
+                continue;
+            }
+            match self.stop(&w.id).await {
+                Ok(()) => out.stopped.push(w.id.clone()),
+                Err(e) => out.failed.push(StopFailure {
+                    id: w.id.clone(),
+                    error: e.to_string(),
+                }),
+            }
+        }
+        let failed = if out.failed.is_empty() {
+            String::new()
+        } else {
+            format!(", {} failed", out.failed.len())
+        };
+        self.activity(&format!(
+            "Stop All: stopped {} session(s){failed}.",
+            out.stopped.len()
+        ));
+        Ok(out)
     }
 
     pub async fn restart(&self, id: &str, resume: bool) -> Result<()> {
@@ -2489,7 +2544,7 @@ impl Registry {
         } else {
             format!("[from {}] {}", self.name_of(from), clean)
         };
-        if self.busy(&w) {
+        if self.busy(&w) || self.trust_prompt(&w).await {
             {
                 let mut g = self.g();
                 let q = g.queue.entry(to.to_string()).or_default();
@@ -2517,6 +2572,9 @@ impl Registry {
             }
             return Ok(());
         }
+        if !self.g().queue.contains_key(id) || self.trust_prompt(&w).await {
+            return Ok(());
+        }
         let q = {
             let mut g = self.g();
             let Some(messages) = g.queue.remove(id) else {
@@ -2532,6 +2590,92 @@ impl Registry {
             self.tmux_of(id)?.send_text(&session_name(id), &msg).await?;
         }
         Ok(())
+    }
+
+    /// True when the session shows the folder trust dialog of Claude Code. Its default is
+    /// "No, exit", so a typed message would end the session (a fresh install: the advisor
+    /// exited at once). Then ask the user, and send the held messages when the dialog is gone.
+    async fn trust_prompt(&self, w: &Worker) -> bool {
+        if matches!(w.kind, Some(Kind::Shell) | Some(Kind::Linked)) {
+            return false;
+        }
+        let Ok(t) = self.tmux_of(&w.id) else {
+            return false;
+        };
+        let Ok(screen) = t
+            .capture(&session_name(&w.id), CaptureOpts::default())
+            .await
+        else {
+            return false;
+        };
+        if !has_trust_prompt(&screen) {
+            return false;
+        }
+        if !self
+            .needs()
+            .iter()
+            .any(|n| n.id == w.id && n.text == TRUST_NEED)
+        {
+            self.add_need(NewNeed {
+                id: w.id.clone(),
+                kind: NeedKind::Waiting,
+                text: TRUST_NEED.to_string(),
+            });
+            self.activity(&format!(
+                "{} asks if you trust its folder. Messages to it are held until you answer.",
+                w.name
+            ));
+        }
+        self.watch_trust(&w.id);
+        true
+    }
+
+    fn watch_trust(&self, id: &str) {
+        if !self.g().trust_watch.insert(id.to_string()) {
+            return;
+        }
+        let me = self.clone();
+        let key = id.to_string();
+        let id = id.to_string();
+        let poll = self.i.opts.trust_poll_ms.unwrap_or(TRUST_POLL_MS);
+        let started = spawn_bg(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(poll)).await;
+                let Some(w) = me.get(&id) else { break };
+                if w.status == Status::Stopped {
+                    break;
+                }
+                let screen = match me.tmux_of(&id) {
+                    Ok(t) => t.capture(&session_name(&id), CaptureOpts::default()).await,
+                    Err(e) => Err(e),
+                };
+                match screen {
+                    Ok(s) if has_trust_prompt(&s) => continue,
+                    Ok(_) => {
+                        me.end_trust_watch(&id);
+                        if let Err(e) = me.flush_queue(&id).await {
+                            eprintln!("queue of {id}: {e}");
+                        }
+                        return;
+                    }
+                    Err(_) => break,
+                }
+            }
+            me.end_trust_watch(&id);
+        });
+        if started.is_none() {
+            // No runtime: nothing watches, so a later delivery must try again.
+            self.g().trust_watch.remove(&key);
+        }
+    }
+
+    fn end_trust_watch(&self, id: &str) {
+        self.g().trust_watch.remove(id);
+        for n in self.needs() {
+            if n.id == id && n.text == TRUST_NEED {
+                self.resolve_need(&n.nid, NeedDecision::Answer, None);
+            }
+        }
     }
 
     /// Read the screen of a worker. A helper for the tools: it uses the tmux of the worker host.
