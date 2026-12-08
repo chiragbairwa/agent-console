@@ -4,7 +4,7 @@ export default {
 	app: {
 		name: "Ayojak",
 		identifier: "dev.agentconsole.desktop",
-		version: "0.1.1",
+		version: "1.0.0",
 	},
 	// Closing the window keeps the tray icon; Quit in the tray ends the app.
 	runtime: { exitOnLastWindowClosed: false },
