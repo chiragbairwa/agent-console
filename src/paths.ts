@@ -1,9 +1,38 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, posix, win32 } from 'node:path';
 
+/** The name of the config folder in `~/.config`. */
+export const CONFIG_NAME = 'ayojak';
+/** The name of the config folder before the rename to Ayojak (v1.0.0). */
+export const OLD_CONFIG_NAME = 'agent-console';
+
+/** `$AC_CONFIG_DIR`. Else `~/.config/ayojak`, but `~/.config/agent-console` when only the old folder exists (not moved yet by `serve`). */
+export function configDirIn(env: string | undefined, home: string, exists: (p: string) => boolean = existsSync): string {
+  if (env) return env;
+  const neu = join(home, '.config', CONFIG_NAME);
+  const old = join(home, '.config', OLD_CONFIG_NAME);
+  return !exists(neu) && exists(old) ? old : neu;
+}
+
 export function configDir(): string {
-  return process.env.AC_CONFIG_DIR || join(homedir(), '.config', 'agent-console');
+  return configDirIn(process.env.AC_CONFIG_DIR, homedir());
+}
+
+/**
+ * Move `~/.config/agent-console` to `~/.config/ayojak` one time, and put a symlink at the old path.
+ * Running sessions, the ssh control sockets and an older binary use the old path; the symlink keeps them working.
+ * Call it only when no console runs. Returns the new folder when it moved, else null.
+ */
+export function migrateConfigDir(home: string, platform: NodeJS.Platform = process.platform): string | null {
+  if (platform === 'win32') return null;
+  const neu = join(home, '.config', CONFIG_NAME);
+  const old = join(home, '.config', OLD_CONFIG_NAME);
+  const stat = (p: string) => { try { return lstatSync(p); } catch { return null; } };
+  if (!stat(old)?.isDirectory() || stat(neu)) return null;
+  renameSync(old, neu);
+  try { symlinkSync(CONFIG_NAME, old); } catch (e) { renameSync(neu, old); throw e; }
+  return neu;
 }
 
 export function sessionDir(id: string): string {
@@ -122,7 +151,7 @@ export async function serverPath(path = process.env.PATH, login: Promise<string 
 }
 
 /** The System Settings path that gives an app access to a protected folder on macOS. */
-export const MAC_ACCESS_HINT = 'Give Agent Console access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access)';
+export const MAC_ACCESS_HINT = 'Give Ayojak access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access)';
 
 /**
  * Why a working folder cannot be used, or null when it can. macOS privacy (TCC) protects Desktop,

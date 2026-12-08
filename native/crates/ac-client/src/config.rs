@@ -9,12 +9,19 @@ pub struct Endpoint {
     pub token: String,
 }
 
-/// `$AC_CONFIG_DIR`, else `~/.config/agent-console` (all systems, as `src/paths.ts`).
+/// `$AC_CONFIG_DIR`, else `~/.config/ayojak` (all systems, as `src/paths.ts`). When only the
+/// old folder `~/.config/agent-console` exists (not moved yet by `serve`), use the old folder.
 pub fn config_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("AC_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(d);
     }
-    home().join(".config").join("agent-console")
+    let cfg = home().join(".config");
+    let (new, old) = (cfg.join("ayojak"), cfg.join("agent-console"));
+    if !new.exists() && old.exists() {
+        old
+    } else {
+        new
+    }
 }
 
 pub fn home() -> PathBuf {

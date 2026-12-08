@@ -1,4 +1,4 @@
-//! The native Agent Console app (GPUI). The binary is in `main.rs`.
+//! The native Ayojak app (GPUI). The binary is in `main.rs`.
 
 pub mod add_worker;
 pub mod camera;

@@ -30,7 +30,7 @@ pub fn self_command() -> Vec<String> {
 
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| "agent-console".into());
+        .unwrap_or_else(|_| "ayojak".into());
     vec![exe]
 }
 
@@ -105,7 +105,27 @@ pub struct RunningConsole {
     auto_connect: tokio::task::JoinHandle<()>,
 }
 
+/// Move the old config folder to `~/.config/ayojak` before anything opens a file in it.
+/// Only when `AC_CONFIG_DIR` is not set and the port is free: then no other console uses the folder.
+fn migrate_config_folder() {
+    if std::env::var_os("AC_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
+        return;
+    }
+    let port = ac_core::store::port_from_env(Store::from_env().load_config().port);
+    if std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+        return;
+    }
+    match ac_core::paths::migrate_config_dir(&ac_core::paths::home_dir()) {
+        Ok(Some(new)) => {
+            println!("Moved the config folder to {new}. The old path is a link to it.")
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("The config folder was not moved: {e}. The old folder stays in use."),
+    }
+}
+
 pub async fn start_console() -> Result<RunningConsole> {
+    migrate_config_folder();
     let store = Store::from_env();
     let cfg = store.load_config();
     let port = ac_core::store::port_from_env(cfg.port);
@@ -203,7 +223,7 @@ impl RunningConsole {
 pub async fn serve(args: &[String]) -> Result<i32> {
     let console = start_console().await?;
     let open = format!("{}/?token={}", console.base, console.token);
-    println!("Agent Console: {open}");
+    println!("Ayojak: {open}");
     println!("Sessions: tmux -L {} ls", console.socket);
     // Give a previously-open browser tab a chance to reconnect.
     let browser = (!args.iter().any(|a| a == "--no-open")).then(|| {

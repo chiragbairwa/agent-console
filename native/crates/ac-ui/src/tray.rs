@@ -1,4 +1,4 @@
-//! The tray icon and its menu, as the Electrobun app: Open Agent Console,
+//! The tray icon and its menu, as the Electrobun app: Open Ayojak,
 //! Open in Browser, Retry, Quit (Sessions Keep Running). The title shows the
 //! number of needs. On Linux the tray runs in its own GTK thread; on macOS
 //! and Windows it must live on the main thread (call `create` there).
@@ -39,7 +39,7 @@ fn icon() -> Option<Icon> {
 
 /// Build the tray. `on` gets each menu action.
 pub fn create(on: impl Fn(TrayAction) + Send + Sync + 'static) -> Option<TrayIcon> {
-    let open = MenuItem::new("Open Agent Console", true, None);
+    let open = MenuItem::new("Open Ayojak", true, None);
     let browser = MenuItem::new("Open in Browser", true, None);
     let retry = MenuItem::new("Retry", true, None);
     let quit = MenuItem::new("Quit (Sessions Keep Running)", true, None);

@@ -71,7 +71,7 @@ describe('sessionFiles', () => {
   test('mcp config points at the console over HTTP: no helper process', () => {
     const sf = sessionFiles(worker(), loadConfig(), { bin: ['bun', '/src/cli.ts'], url: base.url, token: 't0k' });
     const m = JSON.parse(readFileSync(sf.mcpPath, 'utf8'));
-    expect(m.mcpServers['agent-console']).toEqual({ type: 'http', url: `${base.url}/mcp`, headers: { 'x-ac-token': 't0k', 'x-ac-id': worker().id } });
+    expect(m.mcpServers['ayojak']).toEqual({ type: 'http', url: `${base.url}/mcp`, headers: { 'x-ac-token': 't0k', 'x-ac-id': worker().id } });
   });
 
   test('args: settings and mcp for a worker; advisor gets the system prompt', () => {
@@ -97,9 +97,9 @@ describe('sessionFiles', () => {
 
 describe('sessionFiles fileDir', () => {
   test('fileDir puts the remote paths in the args; the local files are still written', () => {
-    const sf = sessionFiles(worker(), loadConfig(), { ...base, fileDir: '/Users/me/.config/agent-console/sessions/nova' });
-    expect(sf.args.slice(0, 4)).toEqual(['--settings', '/Users/me/.config/agent-console/sessions/nova/settings.json',
-      '--mcp-config', '/Users/me/.config/agent-console/sessions/nova/mcp.json']);
+    const sf = sessionFiles(worker(), loadConfig(), { ...base, fileDir: '/Users/me/.config/ayojak/sessions/nova' });
+    expect(sf.args.slice(0, 4)).toEqual(['--settings', '/Users/me/.config/ayojak/sessions/nova/settings.json',
+      '--mcp-config', '/Users/me/.config/ayojak/sessions/nova/mcp.json']);
     expect(readFileSync(sf.settingsPath, 'utf8')).toContain('hooks');
   });
 });

@@ -9,7 +9,7 @@ name = "ac_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "agent-console"
+name = "ayojak"
 path = "src/main.rs"
 
 [dependencies]

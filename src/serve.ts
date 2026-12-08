@@ -5,7 +5,9 @@ import { startServer } from './server';
 import { ADVISOR_PROMPT, REVIEWER_PROMPT, ensureAdvisor } from './advisor';
 import { Digest } from './digest';
 import { uiCommand } from './appwindow';
-import { serverPath } from './paths';
+import { migrateConfigDir, serverPath } from './paths';
+import { portFree } from './doctor';
+import { homedir } from 'node:os';
 import { HostPool, TmuxPool } from './hostpool';
 import { defaultSockDir } from './ssh';
 
@@ -19,6 +21,13 @@ export async function serve(args: string[]): Promise<number> {
   // tmux, claude and the hooks inherit this PATH (see withUserBins and loginShellPath).
   // Do this before anything spawns: a launcher start has no PATH from the shell profile.
   if (process.platform !== 'win32') process.env.PATH = await serverPath();
+  // Move the old config folder before anything opens a file in it. A free port means that no other console uses it.
+  if (!process.env.AC_CONFIG_DIR && await portFree(Number(process.env.AC_PORT ?? loadConfig().port))) {
+    try {
+      const moved = migrateConfigDir(homedir());
+      if (moved) console.log(`Moved the config folder to ${moved}. The old path is a link to it.`);
+    } catch (e) { console.error(`The config folder was not moved: ${(e as Error).message}. The old folder stays in use.`); }
+  }
   const cfg = loadConfig();
   const port = Number(process.env.AC_PORT ?? cfg.port);
   const token = getToken();
@@ -34,7 +43,7 @@ export async function serve(args: string[]): Promise<number> {
   try { await ensureAdvisor(reg, cfg); } catch (e) { console.error(`advisor did not start: ${(e as Error).message}`); }
 
   const open = `${url}/?token=${token}`;
-  console.log(`Agent Console: ${open}`);
+  console.log(`Ayojak: ${open}`);
   console.log(`Sessions: tmux -L ${tmux.socket} ls`);
   // After a restart the old tab reconnects by itself (it retries every 2 s) and keeps its canvas.
   // Open a new tab only when no page came back.

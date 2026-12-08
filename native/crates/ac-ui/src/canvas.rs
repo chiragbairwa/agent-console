@@ -2932,7 +2932,7 @@ impl Render for ConsoleApp {
                     .px_3()
                     .flex()
                     .items_center()
-                    .child("Agent Console"),
+                    .child("Ayojak"),
                 window,
                 cx,
             );
@@ -2972,7 +2972,7 @@ impl Render for ConsoleApp {
                         .child(
                             div()
                                 .font_weight(gpui::FontWeight::BOLD)
-                                .child("Agent Console could not start"),
+                                .child("Ayojak could not start"),
                         )
                         .child(div().text_color(self.theme.muted).child(error))
                         .child(retry),

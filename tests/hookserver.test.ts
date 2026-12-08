@@ -146,7 +146,7 @@ describe('handleHook', () => {
     const p = hook('PreToolUse', bash('git push'));
     await Bun.sleep(5);
     reg.resolveNeed(reg.needs()[0]!.nid, 'deny');
-    expect(await p).toEqual({ output: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Denied in Agent Console' } } });
+    expect(await p).toEqual({ output: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Denied in Ayojak' } } });
   });
 
   test('guarded PreToolUse with no answer → ask', async () => {
@@ -174,7 +174,7 @@ describe('handleHook', () => {
 
   test('claude: no answer keeps the terminal hint in the reason', async () => {
     const out = await hook('PreToolUse', bash('terraform apply'));
-    expect((out.output as any).hookSpecificOutput.permissionDecisionReason).toBe('No answer in Agent Console; asking in the terminal');
+    expect((out.output as any).hookSpecificOutput.permissionDecisionReason).toBe('No answer in Ayojak; asking in the terminal');
   });
 
   test('unknown event → {} and no change', async () => {

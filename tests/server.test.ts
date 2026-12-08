@@ -325,7 +325,7 @@ describe('app window files', () => {
   test('manifest and icon need no token (Chrome fetches them without cookies)', async () => {
     const m = await fetch(`${base}/manifest.webmanifest`);
     expect(m.status).toBe(200);
-    expect((await m.json()).name).toBe('Agent Console');
+    expect((await m.json()).name).toBe('Ayojak');
     const i = await fetch(`${base}/icon.svg`);
     expect(i.headers.get('content-type')).toBe('image/svg+xml');
   });

@@ -1,4 +1,4 @@
-//! The HTTP and WebSocket server of Agent Console (port of `src/server.ts` and friends).
+//! The HTTP and WebSocket server of Ayojak (port of `src/server.ts` and friends).
 
 pub mod appwindow;
 pub mod hookserver;

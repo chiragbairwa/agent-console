@@ -25,7 +25,7 @@ afterAll(() => server.stop(true));
 describe('page', () => {
   test('GET /app returns the canvas page and every asset it names', async () => {
     const html = await (await fetch(`${base}/app`)).text();
-    expect(html).toContain('<title>Agent Console</title>'); // the app window shows this name
+    expect(html).toContain('<title>Ayojak</title>'); // the app window shows this name
     expect(html).toContain('id="cmdin"');
     const assets = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(m => m[1]!);
     expect(assets.some(a => a.endsWith('.js'))).toBe(true);

@@ -185,7 +185,7 @@ pub fn app_command(url: &str, e: &OpenEnv) -> AppCommand {
 }
 
 /// The installed desktop app (the Electrobun installer path on Linux), or `None`.
-/// `AGENT_CONSOLE_DESKTOP` overrides the path.
+/// `AYOJAK_DESKTOP` (or the old `AGENT_CONSOLE_DESKTOP`) overrides the path.
 pub fn desktop_launcher(e: &LauncherEnv) -> Option<String> {
     let home = e.home.map(str::to_string).unwrap_or_else(home_dir);
     let exists = |p: &str| match e.exists {
@@ -193,8 +193,12 @@ pub fn desktop_launcher(e: &LauncherEnv) -> Option<String> {
         None => Path::new(p).exists(),
     };
     let from_env = match e.env {
-        Some(m) => m.get("AGENT_CONSOLE_DESKTOP").cloned(),
-        None => std::env::var("AGENT_CONSOLE_DESKTOP").ok(),
+        Some(m) => ["AYOJAK_DESKTOP", "AGENT_CONSOLE_DESKTOP"]
+            .iter()
+            .find_map(|k| m.get(*k).cloned()),
+        None => ["AYOJAK_DESKTOP", "AGENT_CONSOLE_DESKTOP"]
+            .iter()
+            .find_map(|k| std::env::var(k).ok()),
     };
     let default: PathBuf = [
         home.as_str(),
@@ -257,8 +261,8 @@ pub const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 /// The web app manifest (the name and the icon of the app window).
 pub fn manifest() -> Value {
     json!({
-        "name": "Agent Console",
-        "short_name": "Agent Console",
+        "name": "Ayojak",
+        "short_name": "Ayojak",
         "start_url": "/app",
         "display": "standalone",
         "background_color": "#0b0e13",
@@ -267,7 +271,7 @@ pub fn manifest() -> Value {
     })
 }
 
-/// The Linux app-menu entry. `exec` is the console binary. A click runs `agent-console open`.
+/// The Linux app-menu entry. `exec` is the console binary. A click runs `ayojak open`.
 /// Returns the path of the `.desktop` file.
 pub fn install_launcher(exec: &str, home: Option<&str>) -> std::io::Result<String> {
     let home = home.map(str::to_string).unwrap_or_else(home_dir);
@@ -278,22 +282,25 @@ pub fn install_launcher(exec: &str, home: Option<&str>) -> std::io::Result<Strin
         .join("applications");
     std::fs::create_dir_all(&icons)?;
     std::fs::create_dir_all(&apps)?;
-    let icon = icons.join("agent-console.svg");
+    let icon = icons.join("ayojak.svg");
     std::fs::write(&icon, ICON_SVG)?;
-    let file = apps.join("agent-console.desktop");
+    let file = apps.join("ayojak.desktop");
     let text = [
         "[Desktop Entry]",
         "Type=Application",
-        "Name=Agent Console",
+        "Name=Ayojak",
         "Comment=Canvas for Claude Code sessions",
         &format!("Exec=\"{exec}\" open"),
         &format!("Icon={}", icon.to_string_lossy()),
         "Terminal=false",
         "Categories=Development;",
-        "StartupWMClass=agent-console",
+        "StartupWMClass=ayojak",
         "",
     ]
     .join("\n");
     std::fs::write(&file, text)?;
+    // The entry and the icon from before the rename to Ayojak (v1.0.0). Else the menu shows two entries.
+    let _ = std::fs::remove_file(apps.join("agent-console.desktop"));
+    let _ = std::fs::remove_file(icons.join("agent-console.svg"));
     Ok(file.to_string_lossy().into_owned())
 }

@@ -65,7 +65,7 @@ impl Server {
         );
         let binary = std::env::var_os("AC_TEST_SERVER_BIN")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| repo_root().join("dist/agent-console"));
+            .unwrap_or_else(|| repo_root().join("dist/ayojak"));
         let child = Proc::new(&binary)
             .args(["serve", "--no-open"])
             .current_dir(dir)

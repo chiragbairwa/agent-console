@@ -116,7 +116,7 @@ launch_blocked_app() {
   fi
 }
 
-window_id() { xwininfo -root -tree | awk '/"Agent Console":/ { print $1 }'; }
+window_id() { xwininfo -root -tree | awk '/"Ayojak":/ { print $1 }'; }
 has_window() { [[ -n "$(window_id)" ]]; }
 health() { curl -fsS --max-time 1 -H "x-ac-token: $(cat "$AC_CONFIG_DIR/token")" "http://127.0.0.1:$AC_PORT/api/health" >/dev/null 2>&1; }
 
@@ -159,7 +159,7 @@ echo 'ok    second launch reopens the closed window in the first process'
 sleep 0.5
 python3 "$scripts/xdo.py" --display "$DISPLAY" click 781 20
 wait_for 'the app returns to the tray' closed
-tray_click 'Open Agent Console'
+tray_click 'Open Ayojak'
 wait_for 'the tray Open item reopens the window' has_window
 tray_click 'Open in Browser'
 wait_for 'the tray launches the browser' test -s "$HOME/browser.log"

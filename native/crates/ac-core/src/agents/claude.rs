@@ -290,7 +290,7 @@ pub fn session_files_in(dir: &Path, w: &Worker, o: &SessionOpts) -> Result<Sessi
     write_private(&settings_path, &serde_json::to_string_pretty(&settings)?)?;
 
     // MCP over HTTP from the console server: no helper process for each session.
-    let mcp = json!({ "mcpServers": { "agent-console": {
+    let mcp = json!({ "mcpServers": { "ayojak": {
         "type": "http", "url": format!("{}/mcp", o.url),
         "headers": { "x-ac-token": o.token, "x-ac-id": w.id } } } });
     let mcp_path = dir.join("mcp.json");

@@ -15,11 +15,11 @@ scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 image="$work/image"
-contents="$image/Agent Console Native.app/Contents"
+contents="$image/Ayojak.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$out"
-install -m 755 "$binary" "$contents/MacOS/agent-console-desktop"
-iconutil -c icns "$scripts/../crates/ac-ui/assets/AgentConsole.iconset" \
-  -o "$contents/Resources/AgentConsole.icns"
+install -m 755 "$binary" "$contents/MacOS/ayojak-desktop"
+iconutil -c icns "$scripts/../crates/ac-ui/assets/Ayojak.iconset" \
+  -o "$contents/Resources/Ayojak.icns"
 
 plist="$contents/Info.plist"
 cat > "$plist" <<'PLIST'
@@ -30,11 +30,11 @@ cat > "$plist" <<'PLIST'
   <key>CFBundleIdentifier</key>
   <string>dev.agentconsole.native</string>
   <key>CFBundleName</key>
-  <string>Agent Console Native</string>
+  <string>Ayojak</string>
   <key>CFBundleExecutable</key>
-  <string>agent-console-desktop</string>
+  <string>ayojak-desktop</string>
   <key>CFBundleIconFile</key>
-  <string>AgentConsole.icns</string>
+  <string>Ayojak.icns</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
 </dict>
@@ -43,12 +43,12 @@ PLIST
 plutil -insert CFBundleShortVersionString -string "$version" "$plist"
 plutil -insert CFBundleVersion -string "$version" "$plist"
 plutil -lint "$plist"
-codesign --force --sign - "$image/Agent Console Native.app"
-codesign --verify --strict "$image/Agent Console Native.app"
-help="$("$contents/MacOS/agent-console-desktop" --help)"
+codesign --force --sign - "$image/Ayojak.app"
+codesign --verify --strict "$image/Ayojak.app"
+help="$("$contents/MacOS/ayojak-desktop" --help)"
 grep -q '^Usage:' <<< "$help"
 ln -s /Applications "$image/Applications"
 
-dmg="$out/AgentConsole-${version}-darwin-arm64.dmg"
-hdiutil create -ov -volname "Agent Console Native" -srcfolder "$image" -format UDZO "$dmg"
+dmg="$out/Ayojak-${version}-darwin-arm64.dmg"
+hdiutil create -ov -volname "Ayojak" -srcfolder "$image" -format UDZO "$dmg"
 hdiutil verify "$dmg"

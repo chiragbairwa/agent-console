@@ -29,10 +29,10 @@ export async function runHook(
       // A guarded call may wait for the user; anything else must be quick.
       signal: guarded ? undefined : AbortSignal.timeout(QUICK_MS),
     });
-    if (!res.ok) return guarded ? ask(`Agent Console answered ${res.status}`) : '';
+    if (!res.ok) return guarded ? ask(`Ayojak answered ${res.status}`) : '';
     const body = await res.json().catch(() => ({})) as { output?: object };
     return body.output ? JSON.stringify(body.output) : '';
   } catch {
-    return guarded ? ask('Agent Console is not running') : '';
+    return guarded ? ask('Ayojak is not running') : '';
   }
 }

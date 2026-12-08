@@ -37,7 +37,7 @@ export type CallTool = (tool: string, args: unknown) => Promise<ToolReply>;
 
 /** The MCP server for one role. `call` runs a tool: in-process (HTTP) or through the API (stdio). */
 export function buildMcpServer(role: Role, call: CallTool): McpServer {
-  const server = new McpServer({ name: 'agent-console', version: '0.7.3' });
+  const server = new McpServer({ name: 'ayojak', version: '0.7.3' });
   const specs = SPECS_BY_ROLE[role];
   for (const [tool, spec] of Object.entries(specs)) {
     server.registerTool(tool, { description: spec.description, inputSchema: spec.input }, async (args: unknown) => {
@@ -46,7 +46,7 @@ export function buildMcpServer(role: Role, call: CallTool): McpServer {
         const text = r.ok ? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result, null, 2)) : `Error: ${r.error}`;
         return { content: [{ type: 'text' as const, text }], isError: !r.ok };
       } catch (e) {
-        return { content: [{ type: 'text' as const, text: `Agent Console is not reachable: ${(e as Error).message}` }], isError: true };
+        return { content: [{ type: 'text' as const, text: `Ayojak is not reachable: ${(e as Error).message}` }], isError: true };
       }
     });
   }
@@ -69,7 +69,7 @@ export async function handleMcpHttp(
   finally { void server.close(); }
 }
 
-/** The old stdio helper (`agent-console mcp`). Sessions started before HTTP MCP still use it. */
+/** The old stdio helper (`ayojak mcp`). Sessions started before HTTP MCP still use it. */
 export async function runMcp(env: Env): Promise<void> {
   const role: Role = env.AC_ROLE === 'advisor' || env.AC_ROLE === 'reviewer' ? env.AC_ROLE : 'worker';
   const server = buildMcpServer(role, async (tool, args) => {

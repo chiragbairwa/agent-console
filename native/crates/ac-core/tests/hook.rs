@@ -72,7 +72,7 @@ async fn server_down_and_guarded_pre_tool_use_gives_ask_quickly() {
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(
         v["hookSpecificOutput"],
-        json!({ "hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "Agent Console is not running" })
+        json!({ "hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "Ayojak is not running" })
     );
     assert!(t.elapsed() < Duration::from_millis(2000));
 }
@@ -169,7 +169,7 @@ async fn http_error_gives_ask_for_a_guarded_command_and_nothing_else() {
     let out = run_hook_with("PreToolUse", &pre("git push"), &env(), &[], err).await;
     assert_eq!(
         ask_reason(&out),
-        ("ask".into(), "Agent Console answered 503".into())
+        ("ask".into(), "Ayojak answered 503".into())
     );
     let err = |_r: HookRequest| async {
         Ok(HookResponse {

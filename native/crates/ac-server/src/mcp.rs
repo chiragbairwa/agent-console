@@ -1,7 +1,7 @@
 //! Port of `src/mcp.ts`: the MCP server of the console, written by hand (JSON-RPC 2.0), with no SDK.
 //! There are two ways in:
 //! - HTTP (`handle_mcp_http`): `POST /mcp`, stateless. One request makes one JSON answer.
-//! - stdio (`run_stdio`): the old `agent-console mcp` helper. It sends each tool call to the console API.
+//! - stdio (`run_stdio`): the old `ayojak mcp` helper. It sends each tool call to the console API.
 //!
 //! The wire shapes (key order, texts, schemas) are the ones that the TypeScript SDK 1.32.2 writes in
 //! stateless mode with JSON replies. Claude Code and Codex read them.
@@ -322,7 +322,7 @@ fn tool_result(r: Result<ToolReply, String>) -> Value {
             json!({ "content": [{ "type": "text", "text": text }], "isError": !r.ok })
         }
         Err(e) => {
-            json!({ "content": [{ "type": "text", "text": format!("Agent Console is not reachable: {e}") }], "isError": true })
+            json!({ "content": [{ "type": "text", "text": format!("Ayojak is not reachable: {e}") }], "isError": true })
         }
     }
 }
@@ -378,7 +378,7 @@ async fn handle_request(
             ok_msg(
                 id,
                 json!({ "protocolVersion": version, "capabilities": { "tools": { "listChanged": true } },
-                "serverInfo": { "name": "agent-console", "version": VERSION } }),
+                "serverInfo": { "name": "ayojak", "version": VERSION } }),
             )
         }
         "ping" => ok_msg(id, json!({})),
@@ -703,7 +703,7 @@ where
     .await;
 }
 
-/// The old stdio helper (`agent-console mcp`). It reads stdin until the end. Sessions that started
+/// The old stdio helper (`ayojak mcp`). It reads stdin until the end. Sessions that started
 /// before HTTP MCP still use it.
 pub async fn run_stdio(url: &str, token: &str, id: &str, role: Role) {
     run_stdio_io(

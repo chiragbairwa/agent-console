@@ -997,9 +997,9 @@ describe('remote hosts', () => {
     await r.spawn({ name: 'Rem', repo: '/Users/me/code/app', host: 'mac' });
     const writes = runner.cmds.map((c, i) => ({ c: c.at(-1) ?? '', s: runner.stdins[i] })).filter(x => x.c.includes('umask 077'));
     expect(writes).toHaveLength(2);
-    expect(writes[0]!.c).toContain('/Users/me/.config/agent-console/sessions/rem/settings.json');
-    expect(writes[1]!.c).toContain('/Users/me/.config/agent-console/sessions/rem/mcp.json');
-    expect(JSON.parse(writes[1]!.s!).mcpServers['agent-console'].url).toBe('http://127.0.0.1:17878/mcp');
+    expect(writes[0]!.c).toContain('/Users/me/.config/ayojak/sessions/rem/settings.json');
+    expect(writes[1]!.c).toContain('/Users/me/.config/ayojak/sessions/rem/mcp.json');
+    expect(JSON.parse(writes[1]!.s!).mcpServers['ayojak'].url).toBe('http://127.0.0.1:17878/mcp');
   });
 
   test('remote settings.json hooks point at the tunnel port', async () => {
@@ -1014,8 +1014,8 @@ describe('remote hosts', () => {
     const r = mkRemote(); await hosts.link('mac').connect();
     await r.spawn({ name: 'Rem', repo: '/Users/me/code/app', host: 'mac' });
     const c = remoteCmds().find(s => s.includes('new-session'))!;
-    expect(c).toContain("'--settings' '/Users/me/.config/agent-console/sessions/rem/settings.json'");
-    expect(c).toContain("'--mcp-config' '/Users/me/.config/agent-console/sessions/rem/mcp.json'");
+    expect(c).toContain("'--settings' '/Users/me/.config/ayojak/sessions/rem/settings.json'");
+    expect(c).toContain("'--mcp-config' '/Users/me/.config/ayojak/sessions/rem/mcp.json'");
   });
 
   test('spawn with an unknown host throws "unknown host" and starts nothing', async () => {
@@ -1291,7 +1291,7 @@ describe('remote hosts', () => {
 });
 
 describe('Registry start check (missing agent or a session that dies at once)', () => {
-  const NOT_FOUND = 'claude not found on PATH. Install it, or start the console from a login shell. See agent-console doctor.';
+  const NOT_FOUND = 'claude not found on PATH. Install it, or start the console from a login shell. See ayojak doctor.';
   let found: boolean;
   function mkChecked(t: FakeTmux = tmux) {
     const r = new Registry(t.asTmux(), loadConfig(), {
@@ -1379,7 +1379,7 @@ describe('Registry start check: the working folder', () => {
 
   test('macOS EPERM (privacy block on Desktop): stopped with the System Settings hint, no session', async () => {
     const r = mk(errno('EPERM'), 'darwin');
-    const msg = 'macOS blocks access to /Users/me/Desktop/app. Give Agent Console access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.';
+    const msg = 'macOS blocks access to /Users/me/Desktop/app. Give Ayojak access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.';
     await expect(r.spawn({ name: 'Nova', repo: '/Users/me/Desktop/app' })).rejects.toThrow(msg);
     expect(tmux.of('newSession')).toHaveLength(0);
     expect(r.get('nova')).toMatchObject({ status: 'stopped', task: msg });

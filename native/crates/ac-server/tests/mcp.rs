@@ -1,7 +1,7 @@
 //! Port of `tests/mcp.test.ts` (3 tests), and the tests of the JSON-RPC wire shapes.
 //!
 //! Rulings:
-//! - The TS tests start the real `agent-console mcp` process with the SDK client. Here the stdio loop
+//! - The TS tests start the real `ayojak mcp` process with the SDK client. Here the stdio loop
 //!   runs in the test (`run_stdio_io` with in-memory pipes) and the client is a few lines of JSON.
 //!   The console API is a small axum server on `127.0.0.1:0`.
 //! - The expected wire shapes were taken from the output of the TypeScript SDK (version 1.32.2) on
@@ -254,7 +254,7 @@ async fn stdio_tools_call_with_the_api_down_says_not_reachable() {
     let r = s.recv().await;
     assert_eq!(r["result"]["isError"], true);
     let t = r["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(t.starts_with("Agent Console is not reachable: "), "{t}");
+    assert!(t.starts_with("Ayojak is not reachable: "), "{t}");
 }
 
 #[tokio::test]
@@ -299,7 +299,7 @@ async fn http_initialize_answers_with_the_server_info_and_echoes_a_known_version
     assert_eq!(
         v,
         json!({ "result": { "protocolVersion": "2025-03-26", "capabilities": { "tools": { "listChanged": true } },
-                  "serverInfo": { "name": "agent-console", "version": ac_core::version::VERSION } }, "jsonrpc": "2.0", "id": 1 })
+                  "serverInfo": { "name": "ayojak", "version": ac_core::version::VERSION } }, "jsonrpc": "2.0", "id": 1 })
     );
     // The key order is the one of the SDK: result, jsonrpc, id.
     assert!(b.starts_with("{\"result\":{\"protocolVersion\""), "{b}");

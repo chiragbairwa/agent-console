@@ -2,7 +2,7 @@ import type { ElectrobunConfig } from "electrobun";
 
 export default {
 	app: {
-		name: "Agent Console",
+		name: "Ayojak",
 		identifier: "dev.agentconsole.desktop",
 		version: "0.1.1",
 	},

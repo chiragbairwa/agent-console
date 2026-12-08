@@ -1,4 +1,4 @@
-//! Port of `src/doctor.ts`: the checks of `agent-console doctor` and `doctor --host`.
+//! Port of `src/doctor.ts`: the checks of `ayojak doctor` and `doctor --host`.
 
 use std::io;
 use std::net::TcpListener;
@@ -173,7 +173,7 @@ fn port_free(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
-/// True when the program on the port is Agent Console.
+/// True when the program on the port is Ayojak.
 /// Without a token the console answers 403 "Forbidden".
 async fn is_console(port: u16, get: &Fetch) -> bool {
     let url = format!("http://127.0.0.1:{port}/api/health");
@@ -206,7 +206,7 @@ pub struct DoctorOpts {
 /// Run the doctor. `path` is the PATH to search (default: the PATH of the process).
 ///
 /// Ruling: the TS first check is `bun` (the bun version). Rust has no bun.
-/// The check keeps the id `bun` and its place and reports the agent-console version.
+/// The check keeps the id `bun` and its place and reports the ayojak version.
 pub async fn run_doctor(path: Option<&str>, port: u16, o: DoctorOpts) -> Vec<Check> {
     let mut checks = Vec::new();
     let path = path
@@ -216,7 +216,7 @@ pub async fn run_doctor(path: Option<&str>, port: u16, o: DoctorOpts) -> Vec<Che
         "bun",
         true,
         false,
-        format!("agent-console {}", env!("CARGO_PKG_VERSION")),
+        format!("ayojak {}", env!("CARGO_PKG_VERSION")),
     ));
 
     match which("tmux", &path) {
@@ -307,14 +307,14 @@ pub async fn run_doctor(path: Option<&str>, port: u16, o: DoctorOpts) -> Vec<Che
                 "port",
                 true,
                 false,
-                format!("{port} used by the running Agent Console"),
+                format!("{port} used by the running Ayojak"),
             ));
         } else {
             checks.push(check(
                 "port",
                 false,
                 false,
-                format!("{port} is in use (is agent-console already running?)"),
+                format!("{port} is in use (is ayojak already running?)"),
             ));
         }
     }

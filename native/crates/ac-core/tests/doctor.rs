@@ -271,7 +271,7 @@ async fn port_check(port: u16, mut o: DoctorOpts) -> Check {
 }
 
 #[tokio::test]
-async fn run_doctor_port_used_by_the_running_agent_console_403_forbidden_without_a_token_is_ok() {
+async fn run_doctor_port_used_by_the_running_ayojak_403_forbidden_without_a_token_is_ok() {
     let port = serve("Forbidden", 403);
     let c = port_check(port, DoctorOpts::default()).await;
     assert_eq!(
@@ -280,7 +280,7 @@ async fn run_doctor_port_used_by_the_running_agent_console_403_forbidden_without
             name: "port".into(),
             ok: true,
             warn: false,
-            detail: format!("{port} used by the running Agent Console")
+            detail: format!("{port} used by the running Ayojak")
         }
     );
 }
@@ -317,7 +317,7 @@ async fn run_doctor_port_used_by_another_program_stays_not_ok() {
             name: "port".into(),
             ok: false,
             warn: false,
-            detail: format!("{port} is in use (is agent-console already running?)")
+            detail: format!("{port} is in use (is ayojak already running?)")
         }
     );
     let held = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -367,7 +367,7 @@ async fn run_doctor_on_macos_a_blocked_root_or_advisor_cwd_is_a_warning_with_the
             name: "folders".into(),
             ok: true,
             warn: true,
-            detail: "macOS blocks access to /Users/me/Desktop/app. Give Agent Console access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.".into()
+            detail: "macOS blocks access to /Users/me/Desktop/app. Give Ayojak access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.".into()
         }
     );
 }

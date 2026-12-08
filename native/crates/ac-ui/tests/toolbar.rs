@@ -7,7 +7,7 @@ use ac_ui::toolbar::*;
 fn version_label_same_and_stale() {
     let v = version_label("0.2.0", Some("0.2.0"));
     assert_eq!((v.text.as_str(), v.stale), ("v0.2.0", false));
-    assert_eq!(v.title, "Agent Console v0.2.0");
+    assert_eq!(v.title, "Ayojak v0.2.0");
     assert!(!version_label("0.2.0", None).stale);
     assert!(!version_label("0.2.0", Some("")).stale);
     let v = version_label("0.2.0", Some("0.3.0"));

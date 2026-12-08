@@ -5,7 +5,7 @@ import type { AgentAdapter, HookEvent, Launch, LaunchInput } from './types';
 export const CODEX_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'] as const;
 
 const DENY_JSON = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny',
-  permissionDecisionReason: 'Agent Console is not reachable. Wait, then try again.' } });
+  permissionDecisionReason: 'Ayojak is not reachable. Wait, then try again.' } });
 
 /** The time limit of the PreToolUse hook. It must be longer than the wait of the console.
  *  Else Codex stops the hook before the deny prints, and the tool runs. */
@@ -38,10 +38,10 @@ export const codex: AgentAdapter = {
     // Trust the folder of the box for this launch only. Without it, Codex asks "Trust this folder?" at the first start.
     // The inline table form works. The dotted key form `projects."<cwd>".trust_level` does not.
     c(`projects={ ${JSON.stringify(i.w.cwd)} = { trust_level = "trusted" } }`);
-    c(`mcp_servers.agent-console.url=${JSON.stringify(`${i.url}/mcp`)}`);
+    c(`mcp_servers.ayojak.url=${JSON.stringify(`${i.url}/mcp`)}`);
     // env_http_headers maps a header name to an env var NAME. The token stays out of the command line, which other local users can read.
-    c('mcp_servers.agent-console.env_http_headers={ "x-ac-token" = "AC_TOKEN", "x-ac-id" = "AC_ID" }');
-    c('mcp_servers.agent-console.tool_timeout_sec=1800');
+    c('mcp_servers.ayojak.env_http_headers={ "x-ac-token" = "AC_TOKEN", "x-ac-id" = "AC_ID" }');
+    c('mcp_servers.ayojak.tool_timeout_sec=1800');
     const limit = preToolLimit(i.hookTimeoutSec);
     for (const ev of CODEX_EVENTS) {
       c(ev === 'PreToolUse' ? hookItem(ev, codexPreToolUse(limit), limit) : hookItem(ev, CURL_POST(ev), 10));

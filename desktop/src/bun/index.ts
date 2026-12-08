@@ -4,12 +4,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Agent Console desktop app. It does not contain the console: it makes sure the installed
- * `agent-console` server runs, then shows its page in a native window. The server and the
+ * Ayojak desktop app. It does not contain the console: it makes sure the installed
+ * `ayojak` server runs, then shows its page in a native window. The server and the
  * tmux sessions keep running when the app quits, the same as when you close a browser tab.
  */
 
-const CONFIG_DIR = process.env.AC_CONFIG_DIR || join(homedir(), ".config", "agent-console");
+// Same rule as configDir in src/paths.ts: the old folder only when the new one does not exist yet.
+const CONFIG_DIR = process.env.AC_CONFIG_DIR || (() => {
+	const neu = join(homedir(), ".config", "ayojak"), old = join(homedir(), ".config", "agent-console");
+	return !existsSync(neu) && existsSync(old) ? old : neu;
+})();
 mkdirSync(CONFIG_DIR, { recursive: true });
 const FRAME_FILE = join(CONFIG_DIR, "desktop-window.json");
 const DEFAULT_FRAME = { x: 80, y: 60, width: 1400, height: 900 };
@@ -42,7 +46,9 @@ if (process.platform !== "win32" && (await handOff())) {
 
 // ---------- the console server ----------
 function consoleBin(): string | null {
-	const found = [process.env.AGENT_CONSOLE_BIN, Bun.which("agent-console"), join(homedir(), ".local", "bin", "agent-console")]
+	// An install from before v1.0.0 has only the agent-console command.
+	const found = [process.env.AYOJAK_BIN, process.env.AGENT_CONSOLE_BIN, Bun.which("ayojak"), join(homedir(), ".local", "bin", "ayojak"),
+		Bun.which("agent-console"), join(homedir(), ".local", "bin", "agent-console")]
 		.find((p): p is string => !!p && existsSync(p));
 	return found ?? null;
 }
@@ -65,7 +71,7 @@ async function up(): Promise<boolean> {
 async function ensureConsole(): Promise<string | null> {
 	if (await up()) return null;
 	const bin = consoleBin();
-	if (!bin) return "The agent-console command was not found. Install it with: bun run install-bin";
+	if (!bin) return "The ayojak command was not found. Install it with: bun run install-bin";
 	const detach = Bun.which("setsid") ? ["setsid"] : Bun.which("nohup") ? ["nohup"] : [];
 	const log = openSync(join(CONFIG_DIR, "serve.log"), "a");
 	Bun.spawn([...detach, bin, "serve", "--no-open"], { stdin: "ignore", stdout: log, stderr: log }).unref();
@@ -97,9 +103,9 @@ function saveFrame() {
 setInterval(saveFrame, 3000);
 
 const errorPage = (text: string) =>
-	"data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>Agent Console</title>
+	"data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>Ayojak</title>
 <body style="font:15px system-ui;padding:40px;color:#1d2330;background:#eef0f4">
-<h2>Agent Console could not start</h2><p>${text.replace(/[<&]/g, c => (c === "<" ? "&lt;" : "&amp;"))}</p>
+<h2>Ayojak could not start</h2><p>${text.replace(/[<&]/g, c => (c === "<" ? "&lt;" : "&amp;"))}</p>
 <p>Fix it, then use <b>Retry</b> in the tray menu.</p></body>`);
 
 async function openWindow() {
@@ -109,7 +115,7 @@ async function openWindow() {
 	}
 	const err = await ensureConsole();
 	win = new BrowserWindow({
-		title: "Agent Console",
+		title: "Ayojak",
 		url: err ? errorPage(err) : `${base()}/?token=${token()}`,
 		frame: savedFrame(),
 	});
@@ -117,9 +123,9 @@ async function openWindow() {
 }
 
 // ---------- tray ----------
-const tray = new Tray({ title: "Agent Console", image: "views://assets/icon-32.png", width: 22, height: 22 });
+const tray = new Tray({ title: "Ayojak", image: "views://assets/icon-32.png", width: 22, height: 22 });
 tray.setMenu([
-	{ type: "normal", label: "Open Agent Console", action: "open" },
+	{ type: "normal", label: "Open Ayojak", action: "open" },
 	{ type: "normal", label: "Open in Browser", action: "browser" },
 	{ type: "normal", label: "Retry", action: "retry" },
 	{ type: "divider" },

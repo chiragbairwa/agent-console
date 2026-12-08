@@ -169,11 +169,9 @@ pub async fn handle_hook(reg: &Registry, cfg: &Config, body: HookBody) -> Value 
                     }
                     NeedDecision::Deny => {
                         reg.activity(&format!("You denied {}: {}", w.name, clip(cmd, 120)));
-                        output(ad.guard_reply(GuardDecision::Deny, Some("Denied in Agent Console")))
+                        output(ad.guard_reply(GuardDecision::Deny, Some("Denied in Ayojak")))
                     }
-                    _ => output(
-                        ad.guard_reply(GuardDecision::Ask, Some("No answer in Agent Console")),
-                    ),
+                    _ => output(ad.guard_reply(GuardDecision::Ask, Some("No answer in Ayojak"))),
                 };
             }
             let task = if cmd.is_empty() {

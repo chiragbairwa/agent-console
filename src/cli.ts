@@ -1,18 +1,18 @@
 #!/usr/bin/env bun
 import { runDoctor } from './doctor';
 
-const USAGE = `agent-console — canvas for Claude Code terminals
+const USAGE = `ayojak — canvas for Claude Code terminals
 
 Usage:
-  agent-console [serve] [--no-open]   start the server and open the page
-  agent-console open [--browser]      open the desktop app, or a browser window with --browser
+  ayojak [serve] [--no-open]   start the server and open the page
+  ayojak open [--browser]      open the desktop app, or a browser window with --browser
                                       (starts the console when it is not running)
-  agent-console install-launcher      Linux: add Agent Console to the app menu
-  agent-console doctor                check tmux, agents, config dir, port
-  agent-console doctor --host <id>    check one remote host over SSH
-  agent-console rotate-token          make a new access token
-  agent-console hook <Event>          (used by Claude Code hooks)
-  agent-console mcp                   (used by Claude Code as an MCP server)
+  ayojak install-launcher      Linux: add Ayojak to the app menu
+  ayojak doctor                check tmux, agents, config dir, port
+  ayojak doctor --host <id>    check one remote host over SSH
+  ayojak rotate-token          make a new access token
+  ayojak hook <Event>          (used by Claude Code hooks)
+  ayojak mcp                   (used by Claude Code as an MCP server)
 `;
 
 export async function main(argv: string[]): Promise<number> {
@@ -40,7 +40,7 @@ export async function main(argv: string[]): Promise<number> {
         const { defaultSockDir } = await import('./ssh');
         const { hostDoctor } = await import('./doctor');
         const cfg = loadConfig();
-        // The same port and token as `agent-console open` uses.
+        // The same port and token as `ayojak open` uses.
         const port = Number(process.env.AC_PORT ?? cfg.port ?? 7878);
         return hostDoctor(id, { hosts: cfg.hosts ?? [], port, token: getToken(), sockDir: defaultSockDir() });
       }
@@ -56,7 +56,7 @@ export async function main(argv: string[]): Promise<number> {
     case 'rotate-token': {
       const { rotateToken } = await import('./store');
       rotateToken();
-      console.log('New token written. Restart agent-console and the running sessions.');
+      console.log('New token written. Restart ayojak and the running sessions.');
       return 0;
     }
     case 'hook': {

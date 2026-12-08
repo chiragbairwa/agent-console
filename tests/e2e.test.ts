@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Subprocess } from 'bun';
 
 const override = process.env.AC_TEST_SERVER_BIN;
-const bin = override ?? new URL('../dist/agent-console', import.meta.url).pathname;
+const bin = override ?? new URL('../dist/ayojak', import.meta.url).pathname;
 const ready = !!override || (existsSync(bin) && !!Bun.which('tmux'));
 const dir = mkdtempSync(join(tmpdir(), 'ac-e2e-'));
 const socket = `ac-test-e2e-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;

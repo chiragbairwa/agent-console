@@ -57,8 +57,8 @@ export async function handleHook(
         const r = await reg.waitNeed(need.nid, cfg.hookTimeoutSec * 1000);
         reg.setStatus(w.id, 'running', `Bash: ${clip(cmd)}`);
         if (r.decision === 'allow') { reg.activity(`You allowed ${w.name}: ${clip(cmd, 120)}`); return { output: ad.guardReply('allow') }; }
-        if (r.decision === 'deny') { reg.activity(`You denied ${w.name}: ${clip(cmd, 120)}`); return { output: ad.guardReply('deny', 'Denied in Agent Console') }; }
-        return { output: ad.guardReply('ask', 'No answer in Agent Console') };
+        if (r.decision === 'deny') { reg.activity(`You denied ${w.name}: ${clip(cmd, 120)}`); return { output: ad.guardReply('deny', 'Denied in Ayojak') }; }
+        return { output: ad.guardReply('ask', 'No answer in Ayojak') };
       }
       reg.setStatus(w.id, 'running', cmd ? `Bash: ${clip(cmd)}` : tool);
       return {};

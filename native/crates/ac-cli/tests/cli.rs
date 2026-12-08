@@ -1,4 +1,4 @@
-//! Process tests of the `agent-console` commands (parity A2, A4, A11).
+//! Process tests of the `ayojak` commands (parity A2, A4, A11).
 //!
 //! Rulings:
 //! - Each test runs the real binary with a private config folder, a private tmux socket and a free
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_agent-console");
+const BIN: &str = env!("CARGO_BIN_EXE_ayojak");
 const BROWSERS: [&str; 7] = [
     "google-chrome",
     "google-chrome-stable",
@@ -177,12 +177,12 @@ fn help_h_and_dash_dash_help_print_the_usage_and_a_bad_command_exits_2() {
         assert_eq!(o.status.code(), Some(0), "{flag}");
         let out = String::from_utf8_lossy(&o.stdout);
         assert!(
-            out.starts_with("agent-console \u{2014} canvas for Claude Code terminals"),
+            out.starts_with("ayojak \u{2014} canvas for Claude Code terminals"),
             "{out}"
         );
         assert!(out.contains("\nUsage:\n"));
-        assert!(out.contains("agent-console open [--browser]"));
-        assert!(out.contains("agent-console mcp"));
+        assert!(out.contains("ayojak open [--browser]"));
+        assert!(out.contains("ayojak mcp"));
     }
     let o = e.cmd(&["bogus"]).output().unwrap();
     assert_eq!(o.status.code(), Some(2));
@@ -242,10 +242,7 @@ async fn serve_runs_the_server_and_opens_no_window_when_a_page_reconnects() {
     let _ = child.kill();
     let _ = child.wait();
     assert!(
-        lines[0].starts_with(&format!(
-            "Agent Console: http://127.0.0.1:{}/?token=",
-            e.port
-        )),
+        lines[0].starts_with(&format!("Ayojak: http://127.0.0.1:{}/?token=", e.port)),
         "{lines:?}"
     );
     assert_eq!(lines[1], format!("Sessions: tmux -L {} ls", e.socket));
@@ -277,10 +274,7 @@ async fn open_starts_the_console_first_then_opens_the_desktop_app() {
         "{out} {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    assert!(
-        out.contains("Opened the Agent Console desktop app."),
-        "{out}"
-    );
+    assert!(out.contains("Opened the Ayojak desktop app."), "{out}");
     assert!(e.healthy().await, "open did not start the console");
     assert!(
         e.wait_file("launcher.args").is_some(),
@@ -292,10 +286,7 @@ async fn open_starts_the_console_first_then_opens_the_desktop_app() {
     let o = e.cmd(&["open", "--browser"]).output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout);
     assert_eq!(o.status.code(), Some(0));
-    assert!(
-        out.contains("Opened the Agent Console browser window."),
-        "{out}"
-    );
+    assert!(out.contains("Opened the Ayojak browser window."), "{out}");
     let args = e.wait_file("browser.args").expect("no browser ran");
     assert!(
         args.trim().starts_with(&format!(
