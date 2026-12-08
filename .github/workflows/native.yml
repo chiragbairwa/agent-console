@@ -1,12 +1,11 @@
 name: native
 
-# CI of the native app. It runs only for the native-gpui branch, so it never
-# blocks the current app on main.
+# CI of the native app. It runs for the main branch and for pull requests into main.
 on:
   pull_request:
-    branches: [native-gpui]
+    branches: [main]
   push:
-    branches: [native-gpui]
+    branches: [main]
 
 jobs:
   build:

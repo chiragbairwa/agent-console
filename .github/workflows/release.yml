@@ -195,4 +195,5 @@ jobs:
           files: dist/*
           overwrite_files: true
           fail_on_unmatched_files: true
-          make_latest: true
+          # The native app (native-release.yml) is the latest release. This release never is.
+          make_latest: false

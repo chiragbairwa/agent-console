@@ -78,8 +78,8 @@ The desktop app needs the `ayojak` command. Thus install both.
    ```
 
 2. Download two files from the [latest release](https://github.com/chiragbairwa/agent-console/releases/latest):
-   - `Ayojak-<version>-macos-arm64.dmg` (the app)
-   - `ayojak-darwin-arm64.tar.gz` (the command)
+   - `Ayojak-<version>-darwin-arm64.dmg` (the app)
+   - `ayojak-<version>-darwin-arm64.tar.gz` (the command)
 3. Open the `.dmg`. Drag **Ayojak** to **Applications**.
 4. The app is not signed with an Apple Developer ID. Thus macOS blocks it after a browser download. Run this command one time:
 
@@ -91,7 +91,7 @@ The desktop app needs the `ayojak` command. Thus install both.
 
    ```bash
    mkdir -p ~/.local/bin
-   tar -xzf ~/Downloads/ayojak-darwin-arm64.tar.gz -C ~/.local/bin
+   tar -xzf ~/Downloads/ayojak-*-darwin-arm64.tar.gz -C ~/.local/bin
    chmod 755 ~/.local/bin/ayojak
    ```
 

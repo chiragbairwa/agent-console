@@ -24,7 +24,7 @@ For native changes, run these checks sequentially from `native/`: `cargo fmt --a
 
 ## Commits and pull requests
 
-Branch from `main` using `feat/<short-name>` or `fix/<short-name>` for the TypeScript app. Keep native development on `native-gpui`. Use imperative commit subjects with a type and optional scope, as in `test(native): verify the shared server contract`.
+Branch from `main` using `feat/<short-name>` or `fix/<short-name>` for the TypeScript app. Native work also branches from `main` (`feat/native-<short-name>` or `fix/native-<short-name>`). Use imperative commit subjects with a type and optional scope, as in `test(native): verify the shared server contract`.
 
 In the pull request, describe the behavior change and report the checks you ran. Follow the release rules below for version updates, release commits, and annotated tags. Obtain approval before pushing, merging, or deleting a branch.
 
@@ -87,17 +87,17 @@ rg -n '"version"' package.json; rg -n "version: '" src/mcp.ts
 
 If they do not agree, tell the user. Use the higher value as the base.
 
-## Native app (Rust + GPUI) — branch `native-gpui` only
+## Native app (Rust + GPUI) — on `main`
 
-The native app is separate from the current app until the user decides to merge it.
+The native app merged into `main` on 2026-12-08 (v1.0.0). It is the main app for users. The `native-gpui` branch is not used for new work.
 
-- Branch: `native-gpui` (long-lived). Do the native work here. Do not merge it into `main` without the user's OK.
+- Branch: from `main`, as for the TypeScript app. Merging into `main` still needs the user's OK.
 - Version: `native/Cargo.toml` → `[workspace.package] version`. It starts at `0.1.0`. It is independent of `package.json` and `src/mcp.ts`.
 - Do not change the app version (`package.json`, `src/mcp.ts`) or the `v*` tags for native work.
 - Version step: the same MINOR/PATCH rule as above, on the native version.
 - Commit: `chore(native): release native-vX.Y.Z`. Tag: `git tag -a native-vX.Y.Z -m "native-vX.Y.Z: <summary>"`.
 - Release notes: `native/release-notes/native-vX.Y.Z.md`.
-- Release workflow: `.github/workflows/native-release.yml`. It runs only on `native-v*` tags and makes a pre-release that is never "latest".
-- CI: `.github/workflows/native.yml` runs only for `native-gpui`.
+- Release workflow: `.github/workflows/native-release.yml`. It runs only on `native-v*` tags and makes the "latest" release. `release.yml` (the Bun app, `v*` tags) never sets "latest".
+- CI: `.github/workflows/native.yml` runs for `main` and for pull requests into `main`.
 - Checks before a native commit, in `native/`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. One heavy job at a time.
 - Live client tests: `AC_TEST_LIVE=1 cargo test -p ac-client -- --ignored`. They use a private tmux socket and never touch the real sessions.

@@ -2,8 +2,8 @@
 #
 # - This workflow is separate from release.yml. It starts only on tags such as native-v0.1.0.
 #   The tags v* of the current app never start it.
-# - The release is a pre-release and is never "latest". The download links of the
-#   current app (releases/latest) do not change.
+# - The release is the "latest" release: releases/latest points to the native app.
+#   release.yml (the Bun app) never sets "latest".
 # - The release text is native/release-notes/<tag>.md. The workflow stops when that file is missing.
 name: native-release
 
@@ -173,5 +173,5 @@ jobs:
           files: dist/*
           overwrite_files: true
           fail_on_unmatched_files: true
-          prerelease: true
-          make_latest: false
+          prerelease: false
+          make_latest: true
