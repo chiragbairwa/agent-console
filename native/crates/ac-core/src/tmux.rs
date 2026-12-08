@@ -65,6 +65,15 @@ pub fn still_in_input(screen: &str, text: &str) -> bool {
     !head.is_empty() && box_text.starts_with(&head)
 }
 
+/// Claude Code asks "Is this a project you trust?" at the first start in a folder. The default
+/// choice is "No, exit": a message typed with Enter ends the session. Only the user answers it.
+pub fn has_trust_prompt(screen: &str) -> bool {
+    screen.contains("Yes, I trust this folder")
+        || screen
+            .to_lowercase()
+            .contains("do you trust the files in this folder")
+}
+
 /// Claude Code draws its input box between two horizontal rules.
 fn has_input_box(screen: &str) -> bool {
     Regex::new(r"(?m)^\s*─{20,}")

@@ -25,6 +25,13 @@ export function stillInInput(screen: string, text: string): boolean {
 /** Claude Code draws its input box between two horizontal rules. */
 const hasInputBox = (screen: string) => (screen.match(/^\s*─{20,}/gm) ?? []).length >= 2;
 
+/**
+ * Claude Code asks "Is this a project you trust?" at the first start in a folder. The default
+ * choice is "No, exit": a message typed with Enter ends the session. Only the user answers it.
+ */
+export const hasTrustPrompt = (screen: string) =>
+  /Yes, I trust this folder/.test(screen) || /Do you trust the files in this folder/i.test(screen);
+
 /** Runs tmux. `args` start with `-L <socket>`. A non-zero code is a result, not an error. */
 export type TmuxRunner = (args: string[], stdin?: string) => Promise<ExecResult>;
 

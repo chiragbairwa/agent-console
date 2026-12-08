@@ -1142,7 +1142,8 @@ impl Render for AddWorker {
             } else {
                 b.bg(panel).text_color(muted)
             };
-            sw = sw.child(b);
+            let n = self.hosts.len() + 1;
+            sw = sw.child(crate::frame::segment(b, 0, n, 6.));
             for (i, h) in self.hosts.iter().enumerate() {
                 let up = h.state == "up";
                 let on = self.host == h.id;
@@ -1167,7 +1168,7 @@ impl Render for AddWorker {
                 } else {
                     b.opacity(0.45)
                 };
-                sw = sw.child(b);
+                sw = sw.child(crate::frame::segment(b, i + 1, n, 6.));
             }
             form = form.child(sw);
         }
@@ -1193,6 +1194,7 @@ impl Render for AddWorker {
                 .cursor_pointer()
                 .child(format!("{} {}", a.icon, a.label))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_agent(id.clone(), cx)));
+            let b = crate::frame::segment(b, i, self.agents.len(), 6.);
             sw = sw.child(if on {
                 b.bg(col).text_color(gpui::white())
             } else {

@@ -8,7 +8,7 @@ import { folderProblem, sessionDir } from './paths';
 import { addRemoteWorktree, writeRemoteFile } from './remotefs';
 import type { AgentAdapter } from './agents/types';
 import { slugify, uniqueId } from './slug';
-import type { Tmux } from './tmux';
+import { hasTrustPrompt, type Tmux } from './tmux';
 import { HostPool, TmuxPool } from './hostpool';
 import { isLocal } from './hosts';
 import { SESSIONS_DIR, ancestorPids, envOf, listExternal, pidAlive, readSessionFile, type ExternalSession } from './external';
@@ -41,6 +41,8 @@ export interface RegistryOpts {
   which?: (bin: string) => string | null;
   /** How long a local start waits before it checks that the session still runs. Default 1500 ms. */
   startCheckMs?: number;
+  /** How often the console looks again at a folder trust dialog. Default 2000 ms. */
+  trustPollMs?: number;
   /** True when a session has a local transcript, for resume. Default: a search in the Claude projects folder. */
   transcriptExists?: (sessionId: string) => boolean;
   /** Reads a working folder before a local start. Default: readdirSync. */
@@ -347,6 +349,24 @@ export class Registry extends EventTarget {
     this.touch(w);
   }
 
+  /**
+   * Stop every session on the canvas: the workers, the advisor, the reviewer and the shell
+   * boxes, on this computer and on the hosts. A linked card runs in the user's own terminal
+   * tab, so it keeps running. One failed stop does not stop the others.
+   */
+  async stopAll(): Promise<{ stopped: string[]; failed: { id: string; error: string }[] }> {
+    if (this.swapping) throw new Error('a swap is already running');
+    const stopped: string[] = [];
+    const failed: { id: string; error: string }[] = [];
+    for (const w of this.workers()) {
+      if (w.kind === 'linked' || w.status === 'stopped') continue;
+      try { await this.stop(w.id); stopped.push(w.id); }
+      catch (e) { failed.push({ id: w.id, error: (e as Error).message }); }
+    }
+    this.activity(`Stop All: stopped ${stopped.length} session(s)${failed.length ? `, ${failed.length} failed` : ''}.`);
+    return { stopped, failed };
+  }
+
   async restart(id: string, resume = true) {
     const w = this.get(id); if (!w) return;
     if (this.swapping && w.role !== 'worker') throw new Error('a swap is already running');
@@ -372,6 +392,8 @@ export class Registry extends EventTarget {
   private swapping = false;
   /** One settle timer for each seat, so a swap of one seat does not cancel the other. */
   private settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Sessions that show the folder trust dialog. The console holds their messages until the user answers. */
+  private trustWatch = new Set<string>();
   private clearSettle(id: string) {
     const t = this.settleTimers.get(id);
     if (t) { clearTimeout(t); this.settleTimers.delete(id); }
@@ -798,7 +820,7 @@ export class Registry extends EventTarget {
     // Typed keys, not text: control characters would submit early, change modes or interrupt (review I1).
     const clean = text.replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x1f\x7f]/g, '');
     const msg = from === 'you' ? clean : `[from ${this.nameOf(from)}] ${clean}`;
-    if (this.busy(w)) {
+    if (this.busy(w) || await this.trustPrompt(w)) {
       const q = this.queue.get(to) ?? [];
       q.push(msg); this.queue.set(to, q);
       this.emit({ t: 'queued', id: to, count: q.length });
@@ -823,8 +845,50 @@ export class Registry extends EventTarget {
         setTimeout(() => void this.flushQueue(id), Math.max(0, w.lastUserInputAt + TYPING_QUIET_MS - this.now()) + 100);
       return;
     }
+    if (await this.trustPrompt(w)) return;
     this.queue.delete(id);
     for (const msg of q) await this.tmuxOf(id).sendText(sessionName(id), msg);
     this.emit({ t: 'queued', id, count: 0 });
   }
+
+  /**
+   * True when the session shows the folder trust dialog of Claude Code. Its default is "No, exit",
+   * so a typed message would end the session (a fresh install: the advisor exited at once).
+   * Then ask the user, and send the held messages when the dialog is gone.
+   */
+  private async trustPrompt(w: Worker): Promise<boolean> {
+    if (w.kind === 'shell' || w.kind === 'linked') return false;
+    let screen: string;
+    try { screen = await this.tmuxOf(w.id).capture(sessionName(w.id)); } catch { return false; }
+    if (!hasTrustPrompt(screen)) return false;
+    if (!this.needs().some(n => n.id === w.id && n.text === TRUST_NEED)) {
+      this.addNeed({ id: w.id, kind: 'waiting', text: TRUST_NEED });
+      this.activity(`${w.name} asks if you trust its folder. Messages to it are held until you answer.`);
+    }
+    this.watchTrust(w.id);
+    return true;
+  }
+
+  private watchTrust(id: string) {
+    if (this.trustWatch.has(id)) return;
+    this.trustWatch.add(id);
+    const done = () => {
+      this.trustWatch.delete(id);
+      for (const n of this.needs()) if (n.id === id && n.text === TRUST_NEED) this.resolveNeed(n.nid, 'answer');
+    };
+    const tick = async () => {
+      const w = this.get(id);
+      if (!w || w.status === 'stopped') { done(); return; }
+      let screen: string;
+      try { screen = await this.tmuxOf(id).capture(sessionName(id)); } catch { done(); return; }
+      if (hasTrustPrompt(screen)) { setTimeout(() => void tick(), this.opts.trustPollMs ?? TRUST_POLL_MS); return; }
+      done();
+      await this.flushQueue(id);
+    };
+    setTimeout(() => void tick(), this.opts.trustPollMs ?? TRUST_POLL_MS);
+  }
 }
+
+/** The text of the need while Claude Code asks if the user trusts the folder. */
+export const TRUST_NEED = 'Claude asks if you trust this folder. Open the box and answer in the terminal. Messages wait until then.';
+const TRUST_POLL_MS = 2000;

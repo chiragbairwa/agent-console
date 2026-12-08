@@ -6,14 +6,14 @@ pub const WEB_VERSION: &str = "1.0.0";
 /// The file name, the content type and the bytes of each file of the page.
 pub static WEB_ASSETS: &[(&str, &str, &[u8])] = &[
     (
-        "index-a7gswr4j.css",
+        "index-4zj8kqe8.css",
         "text/css;charset=utf-8",
-        include_bytes!("../web-dist/index-a7gswr4j.css"),
+        include_bytes!("../web-dist/index-4zj8kqe8.css"),
     ),
     (
-        "index-pnkfgj3f.js",
+        "index-5d6bspr1.js",
         "text/javascript;charset=utf-8",
-        include_bytes!("../web-dist/index-pnkfgj3f.js"),
+        include_bytes!("../web-dist/index-5d6bspr1.js"),
     ),
     (
         "index.html",

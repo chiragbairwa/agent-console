@@ -1211,7 +1211,8 @@ pub fn host_cards(dlg: &Entity<HostsDialog>, cx: &App) -> AnyElement {
             .rounded(px(8.))
             .overflow_hidden()
             .bg(t.panel)
-            .child(div().flex_none().w(px(3.)).bg(colour))
+            // The card has a radius of 8 and a 1 px border: the strip rounds its left corners to 7.
+            .child(div().flex_none().w(px(3.)).bg(colour).rounded_l(px(7.)))
             .child(
                 div()
                     .flex_1()
@@ -1593,10 +1594,10 @@ impl HostsDialog {
             .rounded(px(7.))
             .overflow_hidden()
             .my(px(4.))
-            .children(tabs.into_iter().map(|(tab, label)| {
+            .children(tabs.into_iter().enumerate().map(|(i, (tab, label))| {
                 let on = p.tab == tab;
                 let d = me.clone();
-                div()
+                crate::frame::segment(div(), i, 4, 6.)
                     .id(label)
                     .px(px(12.))
                     .py(px(4.))

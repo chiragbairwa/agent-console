@@ -901,6 +901,10 @@ async fn api(
     match route.as_str() {
         "GET /api/health" => ok_json(json!({ "ok": true })),
         "GET /api/state" => ok_json(to_value(&app.web_snapshot())),
+        "POST /api/stop-all" => match reg.stop_all().await {
+            Ok(r) => ok_json(to_value(&r)),
+            Err(e) => err_json(409, e.to_string()),
+        },
         "GET /api/dirs" => {
             let rl = match app.remote_of(q) {
                 Ok(r) => r,
