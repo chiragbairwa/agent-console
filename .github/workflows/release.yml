@@ -1,4 +1,4 @@
-# Builds Agent Console for Linux, macOS and Windows and attaches the files to a GitHub Release.
+# Builds Ayojak for Linux, macOS and Windows and attaches the files to a GitHub Release.
 #
 # - Push a tag such as v0.4.0: the workflow builds that tag and makes its release.
 # - Run workflow (manual start) with a tag: the workflow builds the default branch and
@@ -57,11 +57,11 @@ jobs:
             ext=""; [ "$t" = windows-x64 ] && ext=".exe"
             mkdir -p "build/$t"
             bun build src/cli.ts --compile --minify --sourcemap=linked \
-              --target="bun-$t" --outfile="build/$t/agent-console$ext"
+              --target="bun-$t" --outfile="build/$t/ayojak$ext"
             if [ "$t" = windows-x64 ]; then
-              (cd "build/$t" && zip -q "../../out/agent-console-$t.zip" "agent-console$ext")
+              (cd "build/$t" && zip -q "../../out/ayojak-$t.zip" "ayojak$ext")
             else
-              tar -czf "out/agent-console-$t.tar.gz" -C "build/$t" agent-console
+              tar -czf "out/ayojak-$t.tar.gz" -C "build/$t" ayojak
             fi
           done
           ls -l out
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: cli-linux-x64-bin
-          path: build/linux-x64/agent-console
+          path: build/linux-x64/ayojak
           if-no-files-found: error
 
   # The desktop app (Electrobun) needs a native runner for each OS.
@@ -127,11 +127,11 @@ jobs:
         run: |
           set -euo pipefail
           gh release download continuous --repo AppImage/appimagetool --pattern 'appimagetool-x86_64.AppImage' --dir "$RUNNER_TEMP"
-          chmod +x "$RUNNER_TEMP/appimagetool-x86_64.AppImage" "$RUNNER_TEMP/cli/agent-console"
+          chmod +x "$RUNNER_TEMP/appimagetool-x86_64.AppImage" "$RUNNER_TEMP/cli/ayojak"
           # No FUSE on the runner: the AppImage tool unpacks itself and runs.
           APPIMAGE_EXTRACT_AND_RUN=1 APPIMAGETOOL="$RUNNER_TEMP/appimagetool-x86_64.AppImage" \
-            scripts/package-linux.sh "$VERSION" "$RUNNER_TEMP/cli/agent-console" \
-            desktop/artifacts/stable-linux-x64-AgentConsole.tar.zst out
+            scripts/package-linux.sh "$VERSION" "$RUNNER_TEMP/cli/ayojak" \
+            desktop/artifacts/stable-linux-x64-Ayojak.tar.zst out
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -142,11 +142,11 @@ jobs:
           mkdir -p out
           dmg=$(ls desktop/artifacts/*.dmg 2>/dev/null | head -1 || true)
           if [ -n "$dmg" ]; then
-            cp "$dmg" "out/AgentConsole-$VERSION-macos-arm64.dmg"
+            cp "$dmg" "out/Ayojak-$VERSION-macos-arm64.dmg"
           else
             app=$(find desktop/build -maxdepth 3 -name '*.app' -type d | head -1)
             [ -n "$app" ] || { echo "::error::no .dmg and no .app found"; exit 1; }
-            ditto -c -k --keepParent "$app" "out/AgentConsole-$VERSION-macos-arm64.zip"
+            ditto -c -k --keepParent "$app" "out/Ayojak-$VERSION-macos-arm64.zip"
           fi
 
       - name: Package for Windows
@@ -158,7 +158,7 @@ jobs:
           for f in desktop/artifacts/*Setup*; do
             [ -e "$f" ] || continue
             ext="${f##*Setup}"
-            cp "$f" "out/AgentConsole-$VERSION-windows-x64-Setup$ext"; n=$((n+1))
+            cp "$f" "out/Ayojak-$VERSION-windows-x64-Setup$ext"; n=$((n+1))
           done
           [ "$n" -gt 0 ] || { echo "::error::no Setup file in desktop/artifacts"; exit 1; }
 
@@ -190,7 +190,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
-          name: Agent Console ${{ env.TAG }}
+          name: Ayojak ${{ env.TAG }}
           body_path: release-notes/${{ env.TAG }}.md
           files: dist/*
           overwrite_files: true

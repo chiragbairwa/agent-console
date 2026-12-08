@@ -1351,7 +1351,7 @@ async fn app_window_files_manifest_and_icon_need_no_token_chrome_fetches_them_wi
     let c = setup().await;
     let m = get(&c.base, "/manifest.webmanifest", &[]).await;
     assert_eq!(m.status, 200);
-    assert_eq!(m.json()["name"], "Agent Console");
+    assert_eq!(m.json()["name"], "Ayojak");
     let i = get(&c.base, "/icon.svg", &[]).await;
     assert_eq!(i.h("content-type").as_deref(), Some("image/svg+xml"));
 }

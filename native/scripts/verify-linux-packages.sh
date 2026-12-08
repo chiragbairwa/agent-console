@@ -37,34 +37,41 @@ nodisplay() { env -u DISPLAY -u WAYLAND_DISPLAY -u AC_ID "$@"; }
 
 check "package-linux.sh builds the packages" "$native/scripts/package-linux.sh" "$binary" "$version" "$output"
 architecture="$(dpkg --print-architecture)"
-deb="$output/agent-console_${version}_${architecture}.deb"
+deb="$output/ayojak_${version}_${architecture}.deb"
 
 check "SHA256SUMS matches each artifact" bash -c "cd '$output' && sha256sum --check --strict SHA256SUMS"
 check "SHA256SUMS lists each artifact" bash -c "
   cd '$output' && for f in *.deb *.AppImage; do [[ -e \$f ]] || continue; grep -q \"  \$f\$\" SHA256SUMS || { echo \"\$f missing\"; exit 1; }; done"
 
 meta() {
-  [[ "$(dpkg-deb -f "$deb" Package)" == agent-console ]] &&
+  [[ "$(dpkg-deb -f "$deb" Package)" == ayojak ]] &&
     [[ "$(dpkg-deb -f "$deb" Version)" == "$version" ]] &&
     [[ "$(dpkg-deb -f "$deb" Architecture)" == "$architecture" ]] &&
     dpkg-deb -f "$deb" Depends | grep -q '\btmux\b'
 }
 check "deb metadata: package, version, architecture, tmux dependency" meta
+rename() {
+  for field in Provides Conflicts Replaces; do
+    [[ "$(dpkg-deb -f "$deb" "$field")" == agent-console ]] || { echo "$field is not agent-console"; return 1; }
+  done
+  dpkg-deb -c "$deb" | grep -q ' ./usr/bin/agent-console -> ayojak$' || { echo 'no agent-console link'; return 1; }
+}
+check "deb replaces the old agent-console package and keeps the old command name" rename
 files() {
   local list
   list="$(dpkg-deb -c "$deb")"
-  for f in ./usr/bin/agent-console ./usr/share/applications/agent-console.desktop \
-    ./usr/share/icons/hicolor/{32x32,256x256,512x512}/apps/agent-console.png; do
+  for f in ./usr/bin/ayojak ./usr/share/applications/ayojak.desktop \
+    ./usr/share/icons/hicolor/{32x32,256x256,512x512}/apps/ayojak.png; do
     grep -q " $f\$" <<<"$list" || { echo "missing $f"; return 1; }
   done
-  grep -q '^-rwxr-xr-x root/root .* ./usr/bin/agent-console$' <<<"$list" || { echo 'bad mode or owner'; return 1; }
+  grep -q '^-rwxr-xr-x root/root .* ./usr/bin/ayojak$' <<<"$list" || { echo 'bad mode or owner'; return 1; }
 }
 check "deb files, modes and owner" files
 
 dpkg-deb -x "$deb" "$work/deb"
-packaged="$work/deb/usr/bin/agent-console"
+packaged="$work/deb/usr/bin/ayojak"
 check "packaged executable is the release executable" cmp "$binary" "$packaged"
-check "desktop entry starts agent-console" grep -qx 'Exec=agent-console' "$work/deb/usr/share/applications/agent-console.desktop"
+check "desktop entry starts ayojak" grep -qx 'Exec=ayojak' "$work/deb/usr/share/applications/ayojak.desktop"
 
 help_ok() {
   local out
@@ -91,14 +98,14 @@ mcp() {
 import json, sys
 msgs = {m.get("id"): m for m in map(json.loads, sys.argv[1].splitlines())}
 info = msgs[1]["result"]["serverInfo"]
-assert info["name"] == "agent-console", info
+assert info["name"] == "ayojak", info
 names = sorted(t["name"] for t in msgs[2]["result"]["tools"])
 assert names == ["list_connections", "send_message"], names
 PY
 }
 check "legacy stdio MCP starts and lists the worker tools" mcp "$packaged"
 
-image="$(ls "$output"/AgentConsole-"$version"-*.AppImage 2>/dev/null | head -1)"
+image="$(ls "$output"/Ayojak-"$version"-*.AppImage 2>/dev/null | head -1)"
 if [[ -z "$image" ]]; then
   echo "skip  AppImage checks (set APPIMAGETOOL to build the AppImage)"
 else
@@ -108,9 +115,9 @@ else
   launcher() {
     local home="$work/home" entry
     mkdir -p "$home"
-    nodisplay HOME="$home" XDG_DATA_HOME="$home/.local/share" AC_CONFIG_DIR="$home/.config/agent-console" \
+    nodisplay HOME="$home" XDG_DATA_HOME="$home/.local/share" AC_CONFIG_DIR="$home/.config/ayojak" \
       "$image" install-launcher || return 1
-    entry="$(grep -rl '^Name=Agent Console' "$home/.local/share/applications")" || return 1
+    entry="$(grep -rl '^Name=Ayojak' "$home/.local/share/applications")" || return 1
     cat "$entry"
     grep -q "$image" "$entry" || { echo "the launcher does not name $image"; return 1; }
     ! grep -Eq '/tmp/(\.mount_|appimage_extracted_)' "$entry"

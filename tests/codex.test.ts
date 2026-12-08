@@ -23,9 +23,9 @@ test('launch: env', () => {
 test('launch: update check off and mcp config', () => {
   const v = cValues(codex.launch(input()).cmd);
   expect(v).toContain('check_for_update_on_startup=false');
-  expect(v).toContain('mcp_servers.agent-console.url="http://u/mcp"');
-  expect(v).toContain('mcp_servers.agent-console.env_http_headers={ "x-ac-token" = "AC_TOKEN", "x-ac-id" = "AC_ID" }');
-  expect(v).toContain('mcp_servers.agent-console.tool_timeout_sec=1800');
+  expect(v).toContain('mcp_servers.ayojak.url="http://u/mcp"');
+  expect(v).toContain('mcp_servers.ayojak.env_http_headers={ "x-ac-token" = "AC_TOKEN", "x-ac-id" = "AC_ID" }');
+  expect(v).toContain('mcp_servers.ayojak.tool_timeout_sec=1800');
 });
 test('launch: the token is not on the command line', () => {
   const { cmd, env } = codex.launch(input());
@@ -90,8 +90,8 @@ test('hook mapping', () => {
   expect(h('UserPromptSubmit', { prompt: 'hi' })).toEqual({ t: 'prompt', text: 'hi' });
   expect(h('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }))
     .toEqual({ t: 'toolStart', tool: 'Bash', input: { command: 'ls' }, shell: 'ls' });
-  expect(h('PreToolUse', { tool_name: 'mcp__agent_console__list_connections', tool_input: {} }))
-    .toEqual({ t: 'toolStart', tool: 'mcp__agent_console__list_connections', input: {}, shell: undefined });
+  expect(h('PreToolUse', { tool_name: 'mcp__ayojak__list_connections', tool_input: {} }))
+    .toEqual({ t: 'toolStart', tool: 'mcp__ayojak__list_connections', input: {}, shell: undefined });
   expect(h('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: 'x\n' }))
     .toEqual({ t: 'toolEnd', tool: 'Bash', input: { command: 'ls' }, output: 'x\n' });
   expect(h('PermissionRequest', {})).toEqual({ t: 'notice', text: '', permission: true, idle: false });
@@ -149,7 +149,7 @@ test.each([[403, 'Forbidden'], [500, 'oops']])('fail-closed hook, console answer
 });
 
 test('guard timeout: codex denies with the neutral reason', () => {
-  expect(codex.guardReply('ask', 'No answer in Agent Console')).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'No answer in Agent Console' } });
+  expect(codex.guardReply('ask', 'No answer in Ayojak')).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'No answer in Ayojak' } });
 });
 test('hookTimeoutSec 900 → PreToolUse limits 930', () => {
   const hooks = cValues(codex.launch(input({ hookTimeoutSec: 900 })).cmd).filter(v => v.startsWith('hooks.PreToolUse='));

@@ -16,7 +16,7 @@ def check_png(path, size):
 for size in (32, 256, 512):
     check_png(assets / f"icon-{size}.png", size)
 
-iconset = assets / "AgentConsole.iconset"
+iconset = assets / "Ayojak.iconset"
 for size in (16, 32, 128, 256, 512):
     check_png(iconset / f"icon_{size}x{size}.png", size)
     check_png(iconset / f"icon_{size}x{size}@2x.png", size * 2)

@@ -190,7 +190,7 @@ fn mcp_config_points_at_the_console_over_http_no_helper_process() {
     let (_d, sf) = run(&worker(), &o);
     let m = read_json(&sf.mcp_path);
     assert_eq!(
-        m["mcpServers"]["agent-console"],
+        m["mcpServers"]["ayojak"],
         json!({ "type": "http", "url": format!("{URL}/mcp"), "headers": { "x-ac-token": "t0k", "x-ac-id": "nova" } })
     );
 }
@@ -250,15 +250,15 @@ fn a_template_adds_its_permission_mode_and_first_prompt() {
 #[test]
 fn file_dir_puts_the_remote_paths_in_the_args_the_local_files_are_still_written() {
     let mut o = base();
-    o.file_dir = Some("/Users/me/.config/agent-console/sessions/nova".into());
+    o.file_dir = Some("/Users/me/.config/ayojak/sessions/nova".into());
     let (_d, sf) = run(&worker(), &o);
     assert_eq!(
         sf.args[..4],
         [
             "--settings",
-            "/Users/me/.config/agent-console/sessions/nova/settings.json",
+            "/Users/me/.config/ayojak/sessions/nova/settings.json",
             "--mcp-config",
-            "/Users/me/.config/agent-console/sessions/nova/mcp.json"
+            "/Users/me/.config/ayojak/sessions/nova/mcp.json"
         ]
     );
     assert!(

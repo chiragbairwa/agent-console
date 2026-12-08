@@ -1,4 +1,4 @@
-//! Port of `src/open.ts`: `agent-console open`. Start the console when it is not running, then
+//! Port of `src/open.ts`: `ayojak open`. Start the console when it is not running, then
 //! open the app window.
 
 use std::fs::OpenOptions;
@@ -30,7 +30,7 @@ async fn up(base: &str, token: &str) -> bool {
     }
 }
 
-/// `agent-console open`. Returns the exit code.
+/// `ayojak open`. Returns the exit code.
 pub async fn open_app(args: &[String]) -> i32 {
     let store = Store::from_env();
     let port = ac_core::store::port_from_env(store.load_config().port);
@@ -41,7 +41,7 @@ pub async fn open_app(args: &[String]) -> i32 {
         let log_path = Path::new(&config_dir()).join("serve.log");
         let log = OpenOptions::new().create(true).append(true).open(&log_path);
         let Ok(log) = log else {
-            eprintln!("Agent Console did not start. See {}.", log_path.display());
+            eprintln!("Ayojak did not start. See {}.", log_path.display());
             return 1;
         };
         let mut cmd: Vec<String> = vec![];
@@ -72,7 +72,7 @@ pub async fn open_app(args: &[String]) -> i32 {
             }
         }
         if !ok {
-            eprintln!("Agent Console did not start. See {}.", log_path.display());
+            eprintln!("Ayojak did not start. See {}.", log_path.display());
             return 1;
         }
     }
@@ -87,8 +87,8 @@ pub async fn open_app(args: &[String]) -> i32 {
     println!(
         "{}",
         match ui.kind {
-            UiKind::Desktop => "Opened the Agent Console desktop app.",
-            UiKind::App => "Opened the Agent Console browser window.",
+            UiKind::Desktop => "Opened the Ayojak desktop app.",
+            UiKind::App => "Opened the Ayojak browser window.",
             UiKind::Tab => "No Chrome, Chromium, Edge or Brave found: opened a browser tab.",
         }
     );

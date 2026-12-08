@@ -33,7 +33,7 @@ pub fn version_label(page: &str, server: Option<&str>) -> VersionLabel {
         _ => VersionLabel {
             text: format!("v{page}"),
             stale: false,
-            title: format!("Agent Console v{page}"),
+            title: format!("Ayojak v{page}"),
         },
     }
 }
@@ -455,7 +455,7 @@ pub fn toolbar<V: 'static>(
                 .font_weight(FontWeight::BOLD)
                 .text_color(t.ink)
                 .mr(px(4.))
-                .child("Agent Console"),
+                .child("Ayojak"),
         )
         .child(version)
         .child(

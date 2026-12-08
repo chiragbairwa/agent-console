@@ -18,7 +18,7 @@ pub const CODEX_EVENTS: [&str; 5] = [
     "Stop",
 ];
 
-const DENY_JSON: &str = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Agent Console is not reachable. Wait, then try again."}}"#;
+const DENY_JSON: &str = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Ayojak is not reachable. Wait, then try again."}}"#;
 
 /// The time limit of the PreToolUse hook. It must be longer than the wait of the console.
 /// Else Codex stops the hook before the deny prints, and the tool runs.
@@ -132,12 +132,12 @@ impl AgentAdapter for Codex {
             toml_str(&i.w.cwd)
         ));
         c(format!(
-            "mcp_servers.agent-console.url={}",
+            "mcp_servers.ayojak.url={}",
             toml_str(&format!("{}/mcp", i.url))
         ));
         // env_http_headers maps a header name to an env var NAME. The token stays out of the command line, which other local users can read.
-        c(r#"mcp_servers.agent-console.env_http_headers={ "x-ac-token" = "AC_TOKEN", "x-ac-id" = "AC_ID" }"#.into());
-        c("mcp_servers.agent-console.tool_timeout_sec=1800".into());
+        c(r#"mcp_servers.ayojak.env_http_headers={ "x-ac-token" = "AC_TOKEN", "x-ac-id" = "AC_ID" }"#.into());
+        c("mcp_servers.ayojak.tool_timeout_sec=1800".into());
         let limit = pre_tool_limit(i.hook_timeout_sec);
         for ev in CODEX_EVENTS {
             c(if ev == "PreToolUse" {

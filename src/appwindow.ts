@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,12 +39,12 @@ export function appCommand(url: string, e: OpenEnv = {}): { cmd: string[]; app: 
   return { cmd: ['xdg-open', url], app: false };
 }
 
-/** The installed desktop app (Electrobun installer path on Linux), or null. AGENT_CONSOLE_DESKTOP overrides. */
+/** The installed desktop app (Electrobun installer path on Linux), or null. AYOJAK_DESKTOP (or the old AGENT_CONSOLE_DESKTOP) overrides. */
 export function desktopLauncher(e: { home?: string; exists?: (p: string) => boolean; env?: Record<string, string | undefined> } = {}): string | null {
   const home = e.home ?? homedir();
   const exists = e.exists ?? existsSync;
   const env = e.env ?? process.env;
-  const found = [env.AGENT_CONSOLE_DESKTOP, join(home, '.local', 'share', 'dev.agentconsole.desktop', 'stable', 'app', 'bin', 'launcher')]
+  const found = [env.AYOJAK_DESKTOP, env.AGENT_CONSOLE_DESKTOP, join(home, '.local', 'share', 'dev.agentconsole.desktop', 'stable', 'app', 'bin', 'launcher')]
     .find((p): p is string => !!p && exists(p));
   return found ?? null;
 }
@@ -67,21 +67,24 @@ export const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64
 </svg>`;
 
 export const MANIFEST = {
-  name: 'Agent Console', short_name: 'Agent Console', start_url: '/app', display: 'standalone',
+  name: 'Ayojak', short_name: 'Ayojak', start_url: '/app', display: 'standalone',
   background_color: '#0b0e13', theme_color: '#3b6ef5',
   icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
 };
 
-/** Linux app-menu entry. `exec` is the console binary; clicking it runs `agent-console open`. */
+/** Linux app-menu entry. `exec` is the console binary; clicking it runs `ayojak open`. */
 export function installLauncher(exec: string, home = homedir()): string {
   const icons = join(home, '.local', 'share', 'icons');
   const apps = join(home, '.local', 'share', 'applications');
   mkdirSync(icons, { recursive: true }); mkdirSync(apps, { recursive: true });
-  const icon = join(icons, 'agent-console.svg');
+  const icon = join(icons, 'ayojak.svg');
   writeFileSync(icon, ICON_SVG);
-  const file = join(apps, 'agent-console.desktop');
-  writeFileSync(file, ['[Desktop Entry]', 'Type=Application', 'Name=Agent Console',
+  const file = join(apps, 'ayojak.desktop');
+  writeFileSync(file, ['[Desktop Entry]', 'Type=Application', 'Name=Ayojak',
     'Comment=Canvas for Claude Code sessions', `Exec="${exec}" open`, `Icon=${icon}`,
-    'Terminal=false', 'Categories=Development;', 'StartupWMClass=agent-console', ''].join('\n'));
+    'Terminal=false', 'Categories=Development;', 'StartupWMClass=ayojak', ''].join('\n'));
+  // The entry and the icon from before the rename to Ayojak (v1.0.0). Else the menu shows two entries.
+  rmSync(join(apps, 'agent-console.desktop'), { force: true });
+  rmSync(join(icons, 'agent-console.svg'), { force: true });
   return file;
 }

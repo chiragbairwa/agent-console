@@ -1,6 +1,6 @@
-//! The native Agent Console app (GPUI).
+//! The native Ayojak app (GPUI).
 //!
-//! `agent-console-desktop` makes sure the console server runs, then shows its
+//! `ayojak-desktop` makes sure the console server runs, then shows its
 //! canvas. `--worker <id>` opens that worker in focus mode. The app keeps a
 //! tray icon. Closing the window keeps the app and the sessions running.
 
@@ -40,7 +40,7 @@ fn open_window(cx: &mut App, app: &Entity<ConsoleApp>) -> Option<WindowHandle<Co
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Agent Console".into()),
+                    title: Some("Ayojak".into()),
                     ..Default::default()
                 }),
                 // On Linux the app draws its own frame, title bar and window buttons (GNOME on
@@ -48,9 +48,9 @@ fn open_window(cx: &mut App, app: &Entity<ConsoleApp>) -> Option<WindowHandle<Co
                 // example on X11 with no compositor.
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(gpui::WindowDecorations::Client),
-                // Match agent-console.desktop and let GPUI request activation on Wayland.
+                // Match ayojak.desktop and let GPUI request activation on Wayland.
                 #[cfg(target_os = "linux")]
-                app_id: Some("agent-console".into()),
+                app_id: Some("ayojak".into()),
                 ..Default::default()
             },
             move |window, cx| {

@@ -151,23 +151,39 @@ fn app_command_windows_edge() {
 fn launcher_and_manifest_the_linux_launcher_runs_open_on_the_binary_and_has_an_icon() {
     let home = tempfile::tempdir().unwrap();
     let h = home.path().to_string_lossy().into_owned();
-    let file = install_launcher("/home/x/.local/bin/agent-console", Some(&h)).unwrap();
+    let file = install_launcher("/home/x/.local/bin/ayojak", Some(&h)).unwrap();
     let text = std::fs::read_to_string(file).unwrap();
-    assert!(text.contains("Exec=\"/home/x/.local/bin/agent-console\" open"));
+    assert!(text.contains("Exec=\"/home/x/.local/bin/ayojak\" open"));
     let icon = home
         .path()
         .join(".local")
         .join("share")
         .join("icons")
-        .join("agent-console.svg");
+        .join("ayojak.svg");
     assert!(text.contains(&format!("Icon={}", icon.to_string_lossy())));
     assert!(std::fs::read_to_string(icon).unwrap().starts_with("<svg"));
 }
 
 #[test]
+fn launcher_and_manifest_the_launcher_removes_the_entry_from_before_the_rename() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy().into_owned();
+    let apps = home
+        .path()
+        .join(".local")
+        .join("share")
+        .join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    std::fs::write(apps.join("agent-console.desktop"), "[Desktop Entry]").unwrap();
+    install_launcher("/home/x/.local/bin/ayojak", Some(&h)).unwrap();
+    assert!(!apps.join("agent-console.desktop").exists());
+    assert!(apps.join("ayojak.desktop").exists());
+}
+
+#[test]
 fn launcher_and_manifest_the_manifest_opens_app_as_a_standalone_window() {
     let m = manifest();
-    assert_eq!(m["name"], "Agent Console");
+    assert_eq!(m["name"], "Ayojak");
     assert_eq!(m["start_url"], "/app");
     assert_eq!(m["display"], "standalone");
 }
@@ -235,4 +251,25 @@ fn ui_command_agent_console_desktop_points_at_another_install() {
         env: Some(&env),
     });
     assert_eq!(r.as_deref(), Some("/opt/ac/launcher"));
+}
+
+#[test]
+fn ui_command_ayojak_desktop_wins_over_the_old_variable() {
+    let exists = |_: &str| true;
+    let env: HashMap<String, String> = HashMap::from([
+        (
+            "AYOJAK_DESKTOP".to_string(),
+            "/opt/new/launcher".to_string(),
+        ),
+        (
+            "AGENT_CONSOLE_DESKTOP".to_string(),
+            "/opt/ac/launcher".to_string(),
+        ),
+    ]);
+    let r = desktop_launcher(&LauncherEnv {
+        home: Some("/h"),
+        exists: Some(&exists),
+        env: Some(&env),
+    });
+    assert_eq!(r.as_deref(), Some("/opt/new/launcher"));
 }

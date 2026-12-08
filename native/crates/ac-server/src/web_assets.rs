@@ -11,9 +11,9 @@ pub static WEB_ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../web-dist/index-a7gswr4j.css"),
     ),
     (
-        "index-fn5aqyvb.js",
+        "index-pnkfgj3f.js",
         "text/javascript;charset=utf-8",
-        include_bytes!("../web-dist/index-fn5aqyvb.js"),
+        include_bytes!("../web-dist/index-pnkfgj3f.js"),
     ),
     (
         "index.html",

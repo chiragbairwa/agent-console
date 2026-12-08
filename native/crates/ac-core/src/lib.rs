@@ -1,4 +1,4 @@
-//! The Agent Console core: the logic of the console, with no HTTP.
+//! The Ayojak core: the logic of the console, with no HTTP.
 //! Each module is a port of `src/<name>.ts` and keeps its behaviour.
 
 pub mod advisor;

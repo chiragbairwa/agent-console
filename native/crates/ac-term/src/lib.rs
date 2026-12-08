@@ -1,4 +1,4 @@
-//! The terminal grid of Agent Console, on alacritty_terminal.
+//! The terminal grid of Ayojak, on alacritty_terminal.
 
 mod grid;
 

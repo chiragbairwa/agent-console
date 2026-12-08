@@ -109,17 +109,58 @@ fn join(parts: &[&str]) -> String {
     join_with(cfg!(windows), parts)
 }
 
+/// The name of the config folder in `~/.config`.
+pub const CONFIG_NAME: &str = "ayojak";
+/// The name of the config folder before the rename to Ayojak (v1.0.0).
+pub const OLD_CONFIG_NAME: &str = "agent-console";
+
 /// The config folder from the value of `AC_CONFIG_DIR` and the home folder.
 pub fn config_dir_in(env: Option<&str>, home: &str) -> String {
-    match env {
-        Some(e) if !e.is_empty() => e.to_string(),
-        _ => join(&[home, ".config", "agent-console"]),
+    config_dir_with(env, home, &|p| Path::new(p).exists())
+}
+
+/// `$AC_CONFIG_DIR`. Else `~/.config/ayojak`, but `~/.config/agent-console` when only the old
+/// folder exists (an install that `serve` did not move yet).
+pub fn config_dir_with(env: Option<&str>, home: &str, exists: &dyn Fn(&str) -> bool) -> String {
+    if let Some(e) = env.filter(|e| !e.is_empty()) {
+        return e.to_string();
+    }
+    let new = join(&[home, ".config", CONFIG_NAME]);
+    let old = join(&[home, ".config", OLD_CONFIG_NAME]);
+    if !exists(&new) && exists(&old) {
+        old
+    } else {
+        new
     }
 }
 
-/// The config folder: `$AC_CONFIG_DIR` or `~/.config/agent-console`.
+/// The config folder: `$AC_CONFIG_DIR`, else `~/.config/ayojak` (or the old folder, see `config_dir_with`).
 pub fn config_dir() -> String {
     config_dir_in(std::env::var("AC_CONFIG_DIR").ok().as_deref(), &home_dir())
+}
+
+/// Move `~/.config/agent-console` to `~/.config/ayojak` one time, and put a symlink at the old path.
+/// Running sessions, the ssh control sockets and an older binary use the old path; the symlink
+/// keeps them working. Call it only when no console runs. Returns the new folder when it moved.
+/// It does nothing on Windows, when the old path is not a real folder, or when the new path exists.
+pub fn migrate_config_dir(home: &str) -> io::Result<Option<String>> {
+    if cfg!(windows) {
+        return Ok(None);
+    }
+    let new = join(&[home, ".config", CONFIG_NAME]);
+    let old = join(&[home, ".config", OLD_CONFIG_NAME]);
+    let is_real_dir = std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir());
+    if !is_real_dir || std::fs::symlink_metadata(&new).is_ok() {
+        return Ok(None);
+    }
+    std::fs::rename(&old, &new)?;
+    #[cfg(unix)]
+    if let Err(e) = std::os::unix::fs::symlink(CONFIG_NAME, &old) {
+        // Put the folder back, so that nothing changed.
+        let _ = std::fs::rename(&new, &old);
+        return Err(e);
+    }
+    Ok(Some(new))
 }
 
 pub fn session_dir_in(config: &str, id: &str) -> String {
@@ -359,7 +400,7 @@ pub async fn server_path(
 }
 
 /// The System Settings path that gives an app access to a protected folder on macOS.
-pub const MAC_ACCESS_HINT: &str = "Give Agent Console access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access)";
+pub const MAC_ACCESS_HINT: &str = "Give Ayojak access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access)";
 
 /// The error code name of an I/O error, like the `code` of a Node error.
 pub fn errno_code(e: &io::Error) -> Option<&'static str> {

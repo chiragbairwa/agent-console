@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "agent-console-desktop"
+name = "ayojak-desktop"
 path = "src/main.rs"
 
 [dependencies]

@@ -90,7 +90,7 @@ impl Store {
         Store { dir: dir.into() }
     }
 
-    /// The folder from `AC_CONFIG_DIR`, else `~/.config/agent-console`.
+    /// The folder from `AC_CONFIG_DIR`, else `~/.config/ayojak` (see `paths::config_dir`).
     pub fn from_env() -> Self {
         // The same folder as the session files and the log (review #1).
         Store::new(crate::paths::config_dir())

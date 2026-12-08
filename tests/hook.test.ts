@@ -16,7 +16,7 @@ describe('runHook', () => {
   test('server down + guarded PreToolUse → ask, quickly', async () => {
     const t = Date.now();
     const out = JSON.parse(await runHook('PreToolUse', pre('git push origin main'), env, refused));
-    expect(out.hookSpecificOutput).toEqual({ hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Agent Console is not running' });
+    expect(out.hookSpecificOutput).toEqual({ hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Ayojak is not running' });
     expect(Date.now() - t).toBeLessThan(2000);
   });
 

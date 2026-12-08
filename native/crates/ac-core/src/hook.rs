@@ -1,4 +1,4 @@
-//! Port of `src/hook.ts` (the `agent-console hook` command): the client side of a Claude Code hook.
+//! Port of `src/hook.ts` (the `ayojak hook` command): the client side of a Claude Code hook.
 //! It never blocks the agent when the console is gone. The HTTP call is a parameter.
 
 use std::collections::HashMap;
@@ -111,14 +111,14 @@ where
     match sent {
         Err(_) => {
             if guarded {
-                ask("Agent Console is not running")
+                ask("Ayojak is not running")
             } else {
                 String::new()
             }
         }
         Ok(res) if !res.ok() => {
             if guarded {
-                ask(&format!("Agent Console answered {}", res.status))
+                ask(&format!("Ayojak answered {}", res.status))
             } else {
                 String::new()
             }

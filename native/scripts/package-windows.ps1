@@ -20,12 +20,12 @@ if (-not (Test-Path -LiteralPath $candle -PathType Leaf) -or
 
 $binaryPath = (Resolve-Path -LiteralPath $Binary).Path
 $outPath = (New-Item -ItemType Directory -Force -Path $OutDir).FullName
-$msi = Join-Path $outPath "AgentConsole-${Version}-windows-x64.msi"
+$msi = Join-Path $outPath "Ayojak-${Version}-windows-x64.msi"
 $work = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))).FullName
 try {
-    $obj = Join-Path $work 'agent-console.wixobj'
+    $obj = Join-Path $work 'ayojak.wixobj'
     & $candle -nologo -arch x64 "-dVersion=$Version" "-dBinaryPath=$binaryPath" `
-        -out $obj (Join-Path $PSScriptRoot 'agent-console.wxs')
+        -out $obj (Join-Path $PSScriptRoot 'ayojak.wxs')
     if ($LASTEXITCODE -ne 0) { throw "candle.exe exited with $LASTEXITCODE" }
     & $light -nologo -out $msi $obj
     if ($LASTEXITCODE -ne 0) { throw "light.exe exited with $LASTEXITCODE" }
@@ -37,10 +37,10 @@ try {
         Get-Content -LiteralPath $log -Tail 80
         throw "msiexec administrative extraction exited with $($process.ExitCode)"
     }
-    $packaged = @(Get-ChildItem -LiteralPath $unpacked -Filter 'agent-console-desktop.exe' -Recurse -File)
+    $packaged = @(Get-ChildItem -LiteralPath $unpacked -Filter 'ayojak-desktop.exe' -Recurse -File)
     if ($packaged.Count -ne 1 -or
         (Get-FileHash -LiteralPath $packaged[0].FullName).Hash -ne (Get-FileHash -LiteralPath $binaryPath).Hash) {
-        throw 'The MSI must contain one unchanged agent-console-desktop.exe.'
+        throw 'The MSI must contain one unchanged ayojak-desktop.exe.'
     }
     $helpText = & $packaged[0].FullName --help
     if ($LASTEXITCODE -ne 0 -or -not ($helpText -match '^Usage:')) {

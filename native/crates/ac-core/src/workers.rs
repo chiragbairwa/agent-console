@@ -891,7 +891,7 @@ impl Registry {
         if let Some(l) = &link {
             url = format!("http://127.0.0.1:{}", l.tunnel_port());
             file_dir = Some(format!(
-                "{}/.config/agent-console/sessions/{}",
+                "{}/.config/ayojak/sessions/{}",
                 l.home().await?,
                 w.id
             ));
@@ -949,7 +949,7 @@ impl Registry {
             };
             if found.is_none() {
                 return Err(anyhow::Error::new(StartError(format!(
-                    "{agent_bin} not found on PATH. Install it, or start the console from a login shell. See agent-console doctor."
+                    "{agent_bin} not found on PATH. Install it, or start the console from a login shell. See ayojak doctor."
                 ))));
             }
         }

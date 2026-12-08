@@ -90,7 +90,7 @@ export function sessionFiles(w: Worker, _cfg: Config, o: SessionOpts): SessionFi
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2), { mode: 0o600 });
 
   // MCP over HTTP from the console server: no helper process for each session.
-  const mcp = { mcpServers: { 'agent-console': { type: 'http', url: `${o.url}/mcp`, headers: { 'x-ac-token': o.token, 'x-ac-id': w.id } } } };
+  const mcp = { mcpServers: { 'ayojak': { type: 'http', url: `${o.url}/mcp`, headers: { 'x-ac-token': o.token, 'x-ac-id': w.id } } } };
   const mcpPath = join(dir, 'mcp.json');
   writeFileSync(mcpPath, JSON.stringify(mcp, null, 2), { mode: 0o600 });
 

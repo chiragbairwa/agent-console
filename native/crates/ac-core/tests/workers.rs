@@ -2246,16 +2246,16 @@ async fn remote_hosts_spawn_with_host_mac_writes_settings_json_and_mcp_json_on_t
     assert!(
         writes[0]
             .0
-            .contains("/Users/me/.config/agent-console/sessions/rem/settings.json")
+            .contains("/Users/me/.config/ayojak/sessions/rem/settings.json")
     );
     assert!(
         writes[1]
             .0
-            .contains("/Users/me/.config/agent-console/sessions/rem/mcp.json")
+            .contains("/Users/me/.config/ayojak/sessions/rem/mcp.json")
     );
     let mcp: Value = serde_json::from_str(writes[1].1.as_ref().unwrap()).unwrap();
     assert_eq!(
-        mcp["mcpServers"]["agent-console"]["url"],
+        mcp["mcpServers"]["ayojak"]["url"],
         "http://127.0.0.1:17878/mcp"
     );
 }
@@ -2295,10 +2295,8 @@ async fn remote_hosts_remote_claude_args_use_the_remote_file_paths() {
         .into_iter()
         .find(|s| s.contains("new-session"))
         .unwrap();
-    assert!(
-        cmd.contains("'--settings' '/Users/me/.config/agent-console/sessions/rem/settings.json'")
-    );
-    assert!(cmd.contains("'--mcp-config' '/Users/me/.config/agent-console/sessions/rem/mcp.json'"));
+    assert!(cmd.contains("'--settings' '/Users/me/.config/ayojak/sessions/rem/settings.json'"));
+    assert!(cmd.contains("'--mcp-config' '/Users/me/.config/ayojak/sessions/rem/mcp.json'"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -2715,7 +2713,7 @@ async fn shell_box_remove_kills_the_tmux_session_of_the_shell_box_on_the_host() 
 
 // ---------- Registry start check (missing agent or a session that dies at once) ----------
 
-const NOT_FOUND: &str = "claude not found on PATH. Install it, or start the console from a login shell. See agent-console doctor.";
+const NOT_FOUND: &str = "claude not found on PATH. Install it, or start the console from a login shell. See ayojak doctor.";
 
 fn mk_checked(c: &Ctx, found: &Arc<AtomicBool>) -> Registry {
     let mut o = RegistryOpts::new(vec!["/bin/ac".into()], "http://x", "t");
@@ -2885,7 +2883,7 @@ async fn start_folder_macos_eperm_privacy_block_on_desktop_stopped_with_the_syst
  {
     let c = Ctx::new();
     let r = mk_dir(&c, errno(EPERM), Platform::Darwin);
-    let msg = "macOS blocks access to /Users/me/Desktop/app. Give Agent Console access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.";
+    let msg = "macOS blocks access to /Users/me/Desktop/app. Give Ayojak access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.";
     assert_err(
         r.spawn(spawn_in("Nova", "/Users/me/Desktop/app")).await,
         msg,

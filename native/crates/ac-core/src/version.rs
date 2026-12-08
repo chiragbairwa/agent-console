@@ -22,7 +22,7 @@ pub fn version_label(page: &str, server: Option<&str>) -> VersionLabel {
         _ => VersionLabel {
             text: format!("v{page}"),
             stale: false,
-            title: format!("Agent Console v{page}"),
+            title: format!("Ayojak v{page}"),
         },
     }
 }

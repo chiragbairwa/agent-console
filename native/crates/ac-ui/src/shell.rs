@@ -57,39 +57,49 @@ pub fn save_frame(path: &Path, f: &Frame) -> bool {
     std::fs::write(path, j).is_ok()
 }
 
-/// The `agent-console` command: `AGENT_CONSOLE_BIN`, then `PATH`, then `~/.local/bin`.
+/// The `ayojak` command: `AYOJAK_BIN` (or the old `AGENT_CONSOLE_BIN`), then `PATH`, then
+/// `~/.local/bin`. An install from before v1.0.0 has only `agent-console`: look for it after `ayojak`.
 pub fn console_bin(
     env_bin: Option<&str>,
     path: Option<String>,
     home: &Path,
     exists: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    let exe = if cfg!(windows) {
-        "agent-console.exe"
+    let names: [&str; 2] = if cfg!(windows) {
+        ["ayojak.exe", "agent-console.exe"]
     } else {
-        "agent-console"
+        ["ayojak", "agent-console"]
     };
     let mut c: Vec<PathBuf> = Vec::new();
     if let Some(b) = env_bin.filter(|b| !b.is_empty()) {
         c.push(PathBuf::from(b));
     }
-    if let Some(p) = path {
-        c.extend(std::env::split_paths(&p).map(|d| d.join(exe)));
+    for exe in names {
+        if let Some(p) = &path {
+            c.extend(std::env::split_paths(p).map(|d| d.join(exe)));
+        }
+        c.push(home.join(".local").join("bin").join(exe));
     }
-    c.push(home.join(".local").join("bin").join(exe));
     c.into_iter().find(|p| exists(p))
+}
+
+/// The value of `AYOJAK_BIN`, else of the old `AGENT_CONSOLE_BIN`.
+pub fn env_console_bin() -> Option<String> {
+    ["AYOJAK_BIN", "AGENT_CONSOLE_BIN"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
 }
 
 pub fn tray_title(needs: usize) -> String {
     if needs == 0 {
-        "Agent Console".into()
+        "Ayojak".into()
     } else {
-        format!("Agent Console ({needs})")
+        format!("Ayojak ({needs})")
     }
 }
 
 /// Make sure the console server runs. When `/api/health` fails, start
-/// `agent-console serve --no-open` in its own session, log to `serve.log`,
+/// `ayojak serve --no-open` in its own session, log to `serve.log`,
 /// and wait up to 15 s. Returns the error text for the window, or `None`.
 /// Blocking: call it from a background thread.
 pub fn ensure_console() -> Option<String> {
@@ -98,13 +108,13 @@ pub fn ensure_console() -> Option<String> {
     }
     let home = ac_client::config::home();
     let Some(bin) = console_bin(
-        std::env::var("AGENT_CONSOLE_BIN").ok().as_deref(),
+        env_console_bin().as_deref(),
         std::env::var("PATH").ok(),
         &home,
         |p| p.is_file(),
     ) else {
         return Some(
-            "The agent-console command was not found. Install it with: bun run install-bin".into(),
+            "The ayojak command was not found. Install it with: bun run install-bin".into(),
         );
     };
     let dir = config_dir();

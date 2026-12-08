@@ -194,7 +194,7 @@ export class Registry extends EventTarget {
     let fileDir: string | undefined;
     if (link) {
       url = `http://127.0.0.1:${link.tunnelPort()}`;
-      fileDir = `${await link.home()}/.config/agent-console/sessions/${w.id}`;
+      fileDir = `${await link.home()}/.config/ayojak/sessions/${w.id}`;
     }
     // The rules text depends on the seat. A worker has none.
     const seatPrompt = w.role === 'advisor' ? advisorPrompt : w.role === 'reviewer' ? reviewerPrompt : undefined;
@@ -215,7 +215,7 @@ export class Registry extends EventTarget {
     const agentBin = l.cmd[0]!;
     const local = isLocal(w.host) && w.kind !== 'shell';
     if (local && !(this.opts.which ?? (b => Bun.which(b, { PATH: process.env.PATH ?? '' })))(agentBin))
-      throw new StartError(`${agentBin} not found on PATH. Install it, or start the console from a login shell. See agent-console doctor.`);
+      throw new StartError(`${agentBin} not found on PATH. Install it, or start the console from a login shell. See ayojak doctor.`);
     // A folder that the agent cannot read makes it exit at once (macOS privacy blocks Desktop for an app).
     const folder = local ? folderProblem(w.cwd, this.opts.readDir ?? readdirSync, this.opts.platform) : null;
     if (folder) throw new StartError(folder);

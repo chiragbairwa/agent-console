@@ -68,7 +68,7 @@ MD
 export LAB='$lab' BIN='$bin' DISPLAY='$display' AC_PORT='$port'
 export HOME='$lab/home' AC_CONFIG_DIR='$lab/cfg' AC_TMUX_SOCKET='ac-lab-$$' SHELL=/bin/sh
 export PATH='$lab/bin:$PATH'
-unset WAYLAND_DISPLAY AC_ID AGENT_CONSOLE_DESKTOP
+unset WAYLAND_DISPLAY AC_ID AYOJAK_DESKTOP AGENT_CONSOLE_DESKTOP
 api() { local p="\$1"; shift; curl -sS -H "x-ac-token: \$(cat "\$AC_CONFIG_DIR/token")" -H 'content-type: application/json' "\$@" "http://127.0.0.1:\$AC_PORT\$p"; }
 ENV
   "$0" app

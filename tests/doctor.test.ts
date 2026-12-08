@@ -95,9 +95,9 @@ describe('runDoctor port check', () => {
   const portCheck = async (port: number, o?: Parameters<typeof runDoctor>[2]) =>
     (await runDoctor({}, port, o)).find(c => c.name === 'port')!;
 
-  test('a port used by the running Agent Console (403 Forbidden without a token) is ✓', async () => {
+  test('a port used by the running Ayojak (403 Forbidden without a token) is ✓', async () => {
     const s = await portOf('Forbidden', 403);
-    try { expect(await portCheck(s.port!)).toEqual({ name: 'port', ok: true, detail: `${s.port} used by the running Agent Console` }); }
+    try { expect(await portCheck(s.port!)).toEqual({ name: 'port', ok: true, detail: `${s.port} used by the running Ayojak` }); }
     finally { s.stop(true); }
   });
 
@@ -113,7 +113,7 @@ describe('runDoctor port check', () => {
 
   test('a port used by another program stays ✗', async () => {
     const s = await portOf('<html>other</html>', 200);
-    try { expect(await portCheck(s.port!)).toEqual({ name: 'port', ok: false, detail: `${s.port} is in use (is agent-console already running?)` }); }
+    try { expect(await portCheck(s.port!)).toEqual({ name: 'port', ok: false, detail: `${s.port} is in use (is ayojak already running?)` }); }
     finally { s.stop(true); }
     const fail = async () => { throw new Error('refused'); };
     const s2 = await portOf('x', 200);
@@ -128,7 +128,7 @@ describe('runDoctor folder access (macOS)', () => {
     const checks = await runDoctor({}, 1, { platform: 'darwin', folders: ['/Users/me/code', '/Users/me/Desktop/app'], readDir: eperm });
     expect(checks.find(c => c.name === 'folders')).toEqual({
       name: 'folders', ok: true, warn: true,
-      detail: 'macOS blocks access to /Users/me/Desktop/app. Give Agent Console access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.',
+      detail: 'macOS blocks access to /Users/me/Desktop/app. Give Ayojak access in System Settings → Privacy & Security → Files and Folders (or Full Disk Access), then restart the session.',
     });
   });
 

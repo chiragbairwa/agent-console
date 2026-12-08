@@ -1,4 +1,4 @@
-//! Port of `src/cli.ts`: the commands of `agent-console`.
+//! Port of `src/cli.ts`: the commands of `ayojak`.
 
 use std::collections::HashMap;
 
@@ -10,18 +10,18 @@ use ac_core::store::Store;
 use ac_core::types::Role;
 use tokio::io::AsyncReadExt;
 
-pub const USAGE: &str = "agent-console \u{2014} canvas for Claude Code terminals
+pub const USAGE: &str = "ayojak \u{2014} canvas for Claude Code terminals
 
 Usage:
-  agent-console [serve] [--no-open]   start the server and open the page
-  agent-console open [--browser]      open the desktop app, or a browser window with --browser
+  ayojak [serve] [--no-open]   start the server and open the page
+  ayojak open [--browser]      open the desktop app, or a browser window with --browser
                                       (starts the console when it is not running)
-  agent-console install-launcher      Linux: add Agent Console to the app menu
-  agent-console doctor                check tmux, agents, config dir, port
-  agent-console doctor --host <id>    check one remote host over SSH
-  agent-console rotate-token          make a new access token
-  agent-console hook <Event>          (used by Claude Code hooks)
-  agent-console mcp                   (used by Claude Code as an MCP server)
+  ayojak install-launcher      Linux: add Ayojak to the app menu
+  ayojak doctor                check tmux, agents, config dir, port
+  ayojak doctor --host <id>    check one remote host over SSH
+  ayojak rotate-token          make a new access token
+  ayojak hook <Event>          (used by Claude Code hooks)
+  ayojak mcp                   (used by Claude Code as an MCP server)
 ";
 
 /// The port: `AC_PORT`, else the port of the config.
@@ -46,7 +46,7 @@ pub async fn run(argv: &[String]) -> i32 {
         "doctor" => doctor(rest).await,
         "rotate-token" => match Store::from_env().rotate_token() {
             Ok(_) => {
-                println!("New token written. Restart agent-console and the running sessions.");
+                println!("New token written. Restart ayojak and the running sessions.");
                 0
             }
             Err(e) => {
@@ -135,7 +135,7 @@ async fn doctor(rest: &[String]) -> i32 {
             return 2;
         };
         let cfg = store.load_config();
-        // The same port and token as `agent-console open` uses.
+        // The same port and token as `ayojak open` uses.
         return host_doctor(
             id,
             HostDoctorOpts {

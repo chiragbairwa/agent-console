@@ -51,15 +51,28 @@ fn console_bin_order() {
             .into_string()
             .unwrap(),
     );
-    let exe = if cfg!(windows) {
-        "agent-console.exe"
+    let (exe, old) = if cfg!(windows) {
+        ("ayojak.exe", "agent-console.exe")
     } else {
-        "agent-console"
+        ("ayojak", "agent-console")
     };
     let path_exe = Path::new("/opt/x").join(exe);
     let home_exe = home.join(".local").join("bin").join(exe);
+    let old_path_exe = Path::new("/opt/x").join(old);
     let all = |_: &Path| true;
-    // AGENT_CONSOLE_BIN wins.
+    // An install from before v1.0.0 has only agent-console.
+    let only_old = |p: &Path| p == old_path_exe;
+    assert_eq!(
+        console_bin(None, path.clone(), home, only_old),
+        Some(old_path_exe.clone())
+    );
+    // ayojak in ~/.local/bin wins over agent-console on PATH.
+    let both = |p: &Path| p == old_path_exe || p == home_exe;
+    assert_eq!(
+        console_bin(None, path.clone(), home, both),
+        Some(home_exe.clone())
+    );
+    // AYOJAK_BIN wins.
     assert_eq!(
         console_bin(Some("/e/ac"), path.clone(), home, all),
         Some(PathBuf::from("/e/ac"))
@@ -78,6 +91,6 @@ fn console_bin_order() {
 
 #[test]
 fn tray_badge_counts_needs() {
-    assert_eq!(tray_title(0), "Agent Console");
-    assert_eq!(tray_title(3), "Agent Console (3)");
+    assert_eq!(tray_title(0), "Ayojak");
+    assert_eq!(tray_title(3), "Ayojak (3)");
 }

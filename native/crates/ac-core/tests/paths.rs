@@ -93,13 +93,73 @@ fn desktop_dir_no_desktop_at_all_the_home_folder() {
 fn config_dir_uses_ac_config_dir_or_the_default() {
     let default = std::path::Path::new("/home/u")
         .join(".config")
-        .join("agent-console");
+        .join("ayojak");
     assert_eq!(config_dir_in(Some("/x/cfg"), "/home/u"), "/x/cfg");
     assert_eq!(
         config_dir_in(Some(""), "/home/u"),
         default.to_str().unwrap()
     );
     assert_eq!(config_dir_in(None, "/home/u"), default.to_str().unwrap());
+}
+
+#[test]
+fn config_dir_uses_the_old_folder_only_when_the_new_one_is_missing() {
+    let cfg = std::path::Path::new("/home/u").join(".config");
+    let new = cfg.join("ayojak").to_string_lossy().into_owned();
+    let old = cfg.join("agent-console").to_string_lossy().into_owned();
+    let only_old = |p: &str| p.ends_with("agent-console");
+    let both = |_: &str| true;
+    let none = |_: &str| false;
+    assert_eq!(config_dir_with(None, "/home/u", &only_old), old);
+    assert_eq!(config_dir_with(None, "/home/u", &both), new);
+    assert_eq!(config_dir_with(None, "/home/u", &none), new);
+    assert_eq!(config_dir_with(Some("/x"), "/home/u", &only_old), "/x");
+}
+
+#[cfg(unix)]
+#[test]
+fn migrate_moves_the_old_folder_and_leaves_a_symlink() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_str().unwrap();
+    let old = home.path().join(".config").join("agent-console");
+    std::fs::create_dir_all(old.join("sessions").join("w1")).unwrap();
+    std::fs::write(old.join("token"), "t0k").unwrap();
+
+    let moved = migrate_config_dir(h).unwrap();
+    let new = home.path().join(".config").join("ayojak");
+    assert_eq!(moved.as_deref(), new.to_str());
+    assert_eq!(std::fs::read_to_string(new.join("token")).unwrap(), "t0k");
+    assert!(
+        std::fs::symlink_metadata(&old)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    // The old path still reaches the same files.
+    assert_eq!(std::fs::read_to_string(old.join("token")).unwrap(), "t0k");
+    assert!(old.join("sessions").join("w1").is_dir());
+    assert_eq!(config_dir_in(None, h), new.to_str().unwrap());
+    // A second run does nothing.
+    assert_eq!(migrate_config_dir(h).unwrap(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn migrate_does_nothing_for_a_new_install_or_when_both_folders_exist() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_str().unwrap();
+    assert_eq!(migrate_config_dir(h).unwrap(), None);
+    let cfg = home.path().join(".config");
+    std::fs::create_dir_all(cfg.join("agent-console")).unwrap();
+    std::fs::create_dir_all(cfg.join("ayojak")).unwrap();
+    assert_eq!(migrate_config_dir(h).unwrap(), None);
+    assert!(cfg.join("agent-console").is_dir());
+    assert!(
+        !std::fs::symlink_metadata(cfg.join("agent-console"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
 }
 
 #[test]
@@ -417,7 +477,7 @@ fn folder_problem_maps_the_error_codes() {
     assert!(
         folder_problem("/d", denied, Platform::Darwin)
             .unwrap()
-            .starts_with("macOS blocks access to /d. Give Agent Console")
+            .starts_with("macOS blocks access to /d. Give Ayojak")
     );
     assert_eq!(
         folder_problem("/d", denied, Platform::Linux).as_deref(),

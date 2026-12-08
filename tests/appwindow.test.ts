@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appCommand, desktopLauncher, installLauncher, MANIFEST, uiCommand } from '../src/appwindow';
@@ -39,15 +39,25 @@ describe('appCommand: an app window per OS', () => {
 describe('launcher and manifest', () => {
   test('the Linux launcher runs "open" on the binary and has an icon', () => {
     const home = mkdtempSync(join(tmpdir(), 'ac-home-'));
-    const file = installLauncher('/home/x/.local/bin/agent-console', home);
+    const file = installLauncher('/home/x/.local/bin/ayojak', home);
     const text = readFileSync(file, 'utf8');
-    expect(text).toContain('Exec="/home/x/.local/bin/agent-console" open');
-    expect(text).toContain(`Icon=${join(home, '.local', 'share', 'icons', 'agent-console.svg')}`);
-    expect(readFileSync(join(home, '.local', 'share', 'icons', 'agent-console.svg'), 'utf8')).toStartWith('<svg');
+    expect(text).toContain('Exec="/home/x/.local/bin/ayojak" open');
+    expect(text).toContain(`Icon=${join(home, '.local', 'share', 'icons', 'ayojak.svg')}`);
+    expect(readFileSync(join(home, '.local', 'share', 'icons', 'ayojak.svg'), 'utf8')).toStartWith('<svg');
+  });
+
+  test('the launcher removes the app-menu entry from before the rename', () => {
+    const home = mkdtempSync(join(tmpdir(), 'ac-home-'));
+    const apps = join(home, '.local', 'share', 'applications');
+    mkdirSync(apps, { recursive: true });
+    writeFileSync(join(apps, 'agent-console.desktop'), '[Desktop Entry]');
+    installLauncher('/home/x/.local/bin/ayojak', home);
+    expect(existsSync(join(apps, 'agent-console.desktop'))).toBe(false);
+    expect(existsSync(join(apps, 'ayojak.desktop'))).toBe(true);
   });
 
   test('the manifest opens /app as a standalone window', () => {
-    expect(MANIFEST).toMatchObject({ name: 'Agent Console', start_url: '/app', display: 'standalone' });
+    expect(MANIFEST).toMatchObject({ name: 'Ayojak', start_url: '/app', display: 'standalone' });
   });
 });
 
@@ -66,5 +76,10 @@ describe('uiCommand: the desktop app first', () => {
 
   test('AGENT_CONSOLE_DESKTOP points at another install', () => {
     expect(desktopLauncher({ home: '/h', env: { AGENT_CONSOLE_DESKTOP: '/opt/ac/launcher' }, exists: p => p === '/opt/ac/launcher' })).toBe('/opt/ac/launcher');
+  });
+
+  test('AYOJAK_DESKTOP wins over the old AGENT_CONSOLE_DESKTOP', () => {
+    const env = { AYOJAK_DESKTOP: '/opt/new/launcher', AGENT_CONSOLE_DESKTOP: '/opt/ac/launcher' };
+    expect(desktopLauncher({ home: '/h', env, exists: () => true })).toBe('/opt/new/launcher');
   });
 });

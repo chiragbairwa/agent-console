@@ -23,7 +23,7 @@ async function version(bin: string, args: string[]): Promise<string> {
   }
 }
 
-async function portFree(port: number): Promise<boolean> {
+export async function portFree(port: number): Promise<boolean> {
   try {
     const s = Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response('') });
     s.stop(true);
@@ -33,7 +33,7 @@ async function portFree(port: number): Promise<boolean> {
   }
 }
 
-/** True when the program on the port is Agent Console. Without a token the console answers 403 "Forbidden". */
+/** True when the program on the port is Ayojak. Without a token the console answers 403 "Forbidden". */
 async function isConsole(port: number, get: (url: string, init?: RequestInit) => Promise<Response>): Promise<boolean> {
   try {
     const r = await get(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
@@ -91,8 +91,8 @@ export async function runDoctor(env: { PATH?: string } = {}, port = 7878, o: Doc
   const free = await portFree(port);
   if (free) checks.push({ name: 'port', ok: true, detail: `${port} is free` });
   else if (await isConsole(port, o.fetch ?? ((url, init) => fetch(url, init))))
-    checks.push({ name: 'port', ok: true, detail: `${port} used by the running Agent Console` });
-  else checks.push({ name: 'port', ok: false, detail: `${port} is in use (is agent-console already running?)` });
+    checks.push({ name: 'port', ok: true, detail: `${port} used by the running Ayojak` });
+  else checks.push({ name: 'port', ok: false, detail: `${port} is in use (is ayojak already running?)` });
   return checks;
 }
 

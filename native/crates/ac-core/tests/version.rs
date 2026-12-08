@@ -15,7 +15,7 @@ fn version_label_same_version_the_plain_version() {
     let l = version_label("0.6.0", Some("0.6.0"));
     assert_eq!(l.text, "v0.6.0");
     assert!(!l.stale);
-    assert_eq!(l.title, "Agent Console v0.6.0");
+    assert_eq!(l.title, "Ayojak v0.6.0");
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! The `agent-console` command (port of `src/cli.ts`, `src/open.ts` and the hook glue).
+//! The `ayojak` command (port of `src/cli.ts`, `src/open.ts` and the hook glue).
 
 pub mod cli;
 pub mod open;

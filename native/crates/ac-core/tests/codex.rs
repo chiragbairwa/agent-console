@@ -90,9 +90,9 @@ fn launch_update_check_off_and_mcp_config() {
     let v = c_values(&launch(&input()));
     for want in [
         "check_for_update_on_startup=false",
-        "mcp_servers.agent-console.url=\"http://u/mcp\"",
-        "mcp_servers.agent-console.env_http_headers={ \"x-ac-token\" = \"AC_TOKEN\", \"x-ac-id\" = \"AC_ID\" }",
-        "mcp_servers.agent-console.tool_timeout_sec=1800",
+        "mcp_servers.ayojak.url=\"http://u/mcp\"",
+        "mcp_servers.ayojak.env_http_headers={ \"x-ac-token\" = \"AC_TOKEN\", \"x-ac-id\" = \"AC_ID\" }",
+        "mcp_servers.ayojak.tool_timeout_sec=1800",
     ] {
         assert!(v.iter().any(|x| x == want), "{want}");
     }
@@ -255,10 +255,10 @@ fn hook_mapping() {
     assert_eq!(
         h(
             "PreToolUse",
-            json!({ "tool_name": "mcp__agent_console__list_connections", "tool_input": {} })
+            json!({ "tool_name": "mcp__ayojak__list_connections", "tool_input": {} })
         ),
         Some(HookEvent::ToolStart {
-            tool: "mcp__agent_console__list_connections".into(),
+            tool: "mcp__ayojak__list_connections".into(),
             input: json!({}),
             shell: None,
             transcript: None
@@ -383,8 +383,8 @@ mod fail_closed {
 #[test]
 fn guard_timeout_codex_denies_with_the_neutral_reason() {
     assert_eq!(
-        Codex.guard_reply(GuardDecision::Ask, Some("No answer in Agent Console")),
-        deny("No answer in Agent Console")
+        Codex.guard_reply(GuardDecision::Ask, Some("No answer in Ayojak")),
+        deny("No answer in Ayojak")
     );
 }
 

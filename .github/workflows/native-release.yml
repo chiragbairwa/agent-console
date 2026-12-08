@@ -1,4 +1,4 @@
-# Builds the native Agent Console app (Rust + GPUI) and attaches it to a GitHub pre-release.
+# Builds the native Ayojak app (Rust + GPUI) and attaches it to a GitHub pre-release.
 #
 # - This workflow is separate from release.yml. It starts only on tags such as native-v0.1.0.
 #   The tags v* of the current app never start it.
@@ -42,10 +42,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x64, os: ubuntu-24.04, exe: agent-console-desktop }
-          - { name: macos-arm64, os: macos-15, exe: agent-console-desktop, cli: darwin-arm64, arch: arm64 }
+          - { name: linux-x64, os: ubuntu-24.04, exe: ayojak-desktop }
+          - { name: macos-arm64, os: macos-15, exe: ayojak-desktop, cli: darwin-arm64, arch: arm64 }
           - { name: darwin-x64, os: macos-15-intel, cli: darwin-x64, arch: x86_64 }
-          - { name: windows-x64, os: windows-2025, exe: agent-console-desktop.exe }
+          - { name: windows-x64, os: windows-2025, exe: ayojak-desktop.exe }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -67,7 +67,7 @@ jobs:
       - if: matrix.exe != ''
         run: cargo test --workspace --locked
       - if: matrix.exe != ''
-        run: cargo build -p ac-ui --bin agent-console-desktop --release --locked
+        run: cargo build -p ac-ui --bin ayojak-desktop --release --locked
       - name: Check the combined binary's CLI entry point
         if: matrix.exe != ''
         env:
@@ -90,10 +90,10 @@ jobs:
           packages="$RUNNER_TEMP/linux-packages"
           version="${TAG#native-v}"
           APPIMAGETOOL="$tool" scripts/verify-linux-packages.sh \
-            target/release/agent-console-desktop "$version" "$packages"
+            target/release/ayojak-desktop "$version" "$packages"
           mkdir -p out
-          cp "$packages/agent-console_${version}_amd64.deb" \
-            "$packages/AgentConsole-${version}-x86_64.AppImage" out/
+          cp "$packages/ayojak_${version}_amd64.deb" \
+            "$packages/Ayojak-${version}-x86_64.AppImage" out/
       - name: Build and verify the Darwin CLI archive
         if: matrix.cli != ''
         env:
@@ -101,27 +101,27 @@ jobs:
           CLI_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          cargo build -p ac-cli --bin agent-console --release --locked
+          cargo build -p ac-cli --bin ayojak --release --locked
           mkdir -p out
-          archive="out/agent-console-${TAG#native-v}-$CLI_PLATFORM.tar.gz"
-          tar -czf "$archive" -C target/release agent-console
+          archive="out/ayojak-${TAG#native-v}-$CLI_PLATFORM.tar.gz"
+          tar -czf "$archive" -C target/release ayojak
           unpacked="$(mktemp -d)"
           trap 'rm -rf "$unpacked"' EXIT
           tar -xzf "$archive" -C "$unpacked"
-          [ "$(lipo -archs "$unpacked/agent-console")" = "$CLI_ARCH" ]
-          help="$("$unpacked/agent-console" --help)"
+          [ "$(lipo -archs "$unpacked/ayojak")" = "$CLI_ARCH" ]
+          help="$("$unpacked/ayojak" --help)"
           grep -q '^Usage:' <<< "$help"
       - name: Build and verify the arm64 DMG
         if: matrix.name == 'macos-arm64'
         run: |
           set -euo pipefail
           python3 scripts/verify-icons.py
-          scripts/package-macos.sh target/release/agent-console-desktop "${TAG#native-v}" out
+          scripts/package-macos.sh target/release/ayojak-desktop "${TAG#native-v}" out
       - name: Build and verify the Windows MSI
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./scripts/package-windows.ps1 -Binary target/release/agent-console-desktop.exe `
+          ./scripts/package-windows.ps1 -Binary target/release/ayojak-desktop.exe `
             -Version ($env:TAG -replace '^native-v', '') -OutDir out
       - name: Package the combined executable
         if: matrix.exe != ''
@@ -131,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          name="agent-console-desktop-${TAG#native-v}-$PLATFORM"
+          name="ayojak-desktop-${TAG#native-v}-$PLATFORM"
           if [[ "$EXE" == *.exe ]]; then
             cp "target/release/$EXE" "out/$name.exe"
           else
@@ -168,7 +168,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
-          name: Agent Console native ${{ env.TAG }}
+          name: Ayojak native ${{ env.TAG }}
           body_path: native/release-notes/${{ env.TAG }}.md
           files: dist/*
           overwrite_files: true

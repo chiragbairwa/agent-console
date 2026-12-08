@@ -364,7 +364,7 @@ async fn handle_hook_guarded_pre_tool_use_returns_deny_with_a_reason() {
     c.reg.resolve_need(&nid, NeedDecision::Deny, None);
     assert_eq!(
         p.await.unwrap(),
-        json!({ "output": { "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Denied in Agent Console" } } })
+        json!({ "output": { "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Denied in Ayojak" } } })
     );
 }
 
@@ -450,7 +450,7 @@ async fn handle_hook_claude_no_answer_keeps_the_terminal_hint_in_the_reason() {
     let out = c.hook("PreToolUse", bash("terraform apply")).await;
     assert_eq!(
         out["output"],
-        ask_output("No answer in Agent Console; asking in the terminal")
+        ask_output("No answer in Ayojak; asking in the terminal")
     );
 }
 

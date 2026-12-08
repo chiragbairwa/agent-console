@@ -1,10 +1,17 @@
-# Agent Console
+# Ayojak
 
 A local web canvas for Claude Code. Each box is a live terminal with `claude` running in tmux. One **advisor** session is the single point of contact. It sends work to the **worker** sessions, watches them, and decides which ones may talk to each other.
 
-- One executable file: `agent-console`. It is built with Bun.
+- One executable file: `ayojak`. It is built with Bun.
 - The work continues when you close the browser or stop the server. The sessions live in tmux.
 - Push, deploy and gate-approval commands wait for your **Allow** or **Deny** in the browser.
+
+> **Ayojak was named Agent Console before v1.0.0.** An upgrade keeps your workers, sessions and settings:
+> - The first `ayojak serve` moves `~/.config/agent-console` to `~/.config/ayojak` and leaves a link at the old path. It moves the folder only when no console runs.
+> - The `agent-console` command stays as a link to `ayojak`. The `.deb` package `ayojak` replaces the package `agent-console`.
+> - The sessions stay on the tmux socket `agent-console`, so a restart finds the running workers again.
+> - The MCP tools are now `mcp__ayojak__*`. A running session gets the new name at its next start.
+> - To go back, install the old package. It reads the old path, and the link points it to the same folder.
 
 ## Install the app
 
@@ -26,20 +33,20 @@ Download the app from the [latest release](https://github.com/chiragbairwa/agent
    sudo pacman -S tmux          # Arch
    ```
 
-2. Download `AgentConsole-<version>-x86_64.AppImage` from the [latest release](https://github.com/chiragbairwa/agent-console/releases/latest).
+2. Download `Ayojak-<version>-x86_64.AppImage` from the [latest release](https://github.com/chiragbairwa/agent-console/releases/latest).
 3. Make the file executable:
 
    ```bash
-   chmod +x ~/Downloads/AgentConsole-*-x86_64.AppImage
+   chmod +x ~/Downloads/Ayojak-*-x86_64.AppImage
    ```
 
 4. Start it. Double-click the file, or run it from a terminal:
 
    ```bash
-   ~/Downloads/AgentConsole-*-x86_64.AppImage
+   ~/Downloads/Ayojak-*-x86_64.AppImage
    ```
 
-The AppImage has the `agent-console` command inside. To use that command in a terminal, install the `.deb` or the CLI archive instead.
+The AppImage has the `ayojak` command inside. To use that command in a terminal, install the `.deb` or the CLI archive instead.
 
 ### Debian or Ubuntu: .deb package
 
@@ -49,20 +56,20 @@ The AppImage has the `agent-console` command inside. To use that command in a te
    sudo apt install tmux
    ```
 
-2. Download `agent-console_<version>_amd64.deb` from the [latest release](https://github.com/chiragbairwa/agent-console/releases/latest).
+2. Download `ayojak_<version>_amd64.deb` from the [latest release](https://github.com/chiragbairwa/agent-console/releases/latest).
 3. Install it. Replace `<version>` with the version of the file:
 
    ```bash
-   sudo apt install ~/Downloads/agent-console_<version>_amd64.deb
+   sudo apt install ~/Downloads/ayojak_<version>_amd64.deb
    ```
 
-4. Start **Agent Console** from the app menu. Or run `agent-console` in a terminal.
+4. Start **Ayojak** from the app menu. Or run `ayojak` in a terminal.
 
-The package installs the `agent-console` command and the desktop app.
+The package installs the `ayojak` command and the desktop app.
 
 ### macOS (Apple silicon): .dmg and the CLI
 
-The desktop app needs the `agent-console` command. Thus install both.
+The desktop app needs the `ayojak` command. Thus install both.
 
 1. Install tmux with [Homebrew](https://brew.sh):
 
@@ -71,35 +78,35 @@ The desktop app needs the `agent-console` command. Thus install both.
    ```
 
 2. Download two files from the [latest release](https://github.com/chiragbairwa/agent-console/releases/latest):
-   - `AgentConsole-<version>-macos-arm64.dmg` (the app)
-   - `agent-console-darwin-arm64.tar.gz` (the command)
-3. Open the `.dmg`. Drag **Agent Console** to **Applications**.
+   - `Ayojak-<version>-macos-arm64.dmg` (the app)
+   - `ayojak-darwin-arm64.tar.gz` (the command)
+3. Open the `.dmg`. Drag **Ayojak** to **Applications**.
 4. The app is not signed with an Apple Developer ID. Thus macOS blocks it after a browser download. Run this command one time:
 
    ```bash
-   xattr -dr com.apple.quarantine "/Applications/Agent Console.app"
+   xattr -dr com.apple.quarantine "/Applications/Ayojak.app"
    ```
 
 5. Install the command in `~/.local/bin`:
 
    ```bash
    mkdir -p ~/.local/bin
-   tar -xzf ~/Downloads/agent-console-darwin-arm64.tar.gz -C ~/.local/bin
-   chmod 755 ~/.local/bin/agent-console
+   tar -xzf ~/Downloads/ayojak-darwin-arm64.tar.gz -C ~/.local/bin
+   chmod 755 ~/.local/bin/ayojak
    ```
 
 6. Give the app **Full Disk Access**. Do this step before the first start:
    1. Open **System Settings** → **Privacy & Security** → **Full Disk Access**.
-   2. Click **+** and choose **/Applications/Agent Console.app**.
-   3. Turn on the switch next to **Agent Console**.
-   4. If Agent Console is open, quit it and open it again.
+   2. Click **+** and choose **/Applications/Ayojak.app**.
+   3. Turn on the switch next to **Ayojak**.
+   4. If Ayojak is open, quit it and open it again.
 
    macOS protects Desktop, Documents, Downloads and other folders. Without Full Disk Access, the sessions, the folder chooser and the **Files** viewer cannot read these folders. A session then stops with "macOS blocks access to …".
-7. Open **Agent Console** from Applications.
+7. Open **Ayojak** from Applications.
 
-**Intel Mac:** there is no `.dmg` for Intel. Use `agent-console-darwin-x64.tar.gz` in step 5, then run `agent-console` in a terminal. The console opens in your browser.
+**Intel Mac:** there is no `.dmg` for Intel. Use `ayojak-darwin-x64.tar.gz` in step 5, then run `ayojak` in a terminal. The console opens in your browser.
 
-**The command in a terminal:** when you start `agent-console` from Terminal or iTerm, the console uses the permissions of that terminal app. Then also give **Full Disk Access** to the terminal app, as in step 6.
+**The command in a terminal:** when you start `ayojak` from Terminal or iTerm, the console uses the permissions of that terminal app. Then also give **Full Disk Access** to the terminal app, as in step 6.
 
 ### Windows
 
@@ -118,7 +125,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing # macOS
 
 1. Start the app. The console starts its server and opens its window.
 2. The **Advisor** box starts a Claude session. Talk to it in the command bar at the bottom.
-3. Tell the console where your repositories are. Set `roots` and `advisorCwd` in `~/.config/agent-console/config.json`. Then restart the app. See [Config](#config).
+3. Tell the console where your repositories are. Set `roots` and `advisorCwd` in `~/.config/ayojak/config.json`. Then restart the app. See [Config](#config).
 
    ```json
    {
@@ -127,13 +134,13 @@ shasum -a 256 -c SHA256SUMS --ignore-missing # macOS
    }
    ```
 
-4. If something does not work, run `agent-console doctor` in a terminal. It checks tmux, claude, the config folder and the port.
+4. If something does not work, run `ayojak doctor` in a terminal. It checks tmux, claude, the config folder and the port.
 
 ## Troubleshooting
 
 **macOS says that the app "cannot be opened" or that it is "damaged":** do step 4 of the macOS install. The app is not signed with an Apple Developer ID.
 
-**A session stops at once and its box shows "macOS blocks access to …":** macOS protects the Desktop, Documents and Downloads folders. Give Agent Console access in System Settings → Privacy & Security → Full Disk Access (step 6 of the macOS install). Another option is to keep your repositories outside these folders. On macOS, `agent-console doctor` shows a warning when it cannot read a folder in `roots` or `advisorCwd`. When you run `agent-console doctor` from Terminal, it uses the permissions of Terminal. Thus it can say that a folder is readable while the app is blocked.
+**A session stops at once and its box shows "macOS blocks access to …":** macOS protects the Desktop, Documents and Downloads folders. Give Ayojak access in System Settings → Privacy & Security → Full Disk Access (step 6 of the macOS install). Another option is to keep your repositories outside these folders. On macOS, `ayojak doctor` shows a warning when it cannot read a folder in `roots` or `advisorCwd`. When you run `ayojak doctor` from Terminal, it uses the permissions of Terminal. Thus it can say that a folder is readable while the app is blocked.
 
 **A box shows "claude not found on PATH":** Claude Code that you install with nvm, fnm, volta or asdf is on the `PATH` of your shell profile only. Since v0.5.1 the console reads the `PATH` of your login shell. If `claude` is still not found, link it into `~/.local/bin`:
 
@@ -147,10 +154,10 @@ ln -s "$(command -v claude)" ~/.local/bin/claude
 ## Use
 
 ```bash
-agent-console                # starts the server and opens http://127.0.0.1:7878/?token=…
-agent-console --no-open      # start the server, but do not open the browser
-agent-console open           # open the desktop app (or --browser for a browser window); starts the console first
-agent-console install-launcher   # Linux: add "Agent Console" to the app menu
+ayojak                # starts the server and opens http://127.0.0.1:7878/?token=…
+ayojak --no-open      # start the server, but do not open the browser
+ayojak open           # open the desktop app (or --browser for a browser window); starts the console first
+ayojak install-launcher   # Linux: add "Ayojak" to the app menu
 ```
 
 - **Command bar:**
@@ -206,13 +213,13 @@ agent-console install-launcher   # Linux: add "Agent Console" to the app menu
 
 ## Desktop app (optional)
 
-`desktop/` holds an Electrobun app that shows the console in a native window (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows). It does not contain the console: it starts the installed `agent-console` server when it is not running, then opens the page.
+`desktop/` holds an Electrobun app that shows the console in a native window (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows). It does not contain the console: it starts the installed `ayojak` server when it is not running, then opens the page.
 
-- **Build and install (Linux):** install Hutch (`npx electrobun` downloads it once), then `cd desktop && hutch install && hutch run build`. Extract `artifacts/linux-x64-AgentConsole-Setup.tar.gz` and run `./installer`. It installs into `~/.local/share/dev.agentconsole.desktop/` and adds an app-menu entry and a Desktop icon.
-- **Tray:** Open Agent Console, Open in Browser, Retry, Quit. Closing the window keeps the tray icon. Quit ends the app; the console server and the sessions keep running.
-- **One copy:** a second start brings the window to the front, through `~/.config/agent-console/desktop.sock`.
-- **Window:** size and position are saved in `~/.config/agent-console/desktop-window.json`.
-- **Memory:** about 290 MB, measured on 20 Nov 2026. The app window (`agent-console open`) inside a Chrome that already runs needs about 100 MB, so it is the lighter choice when Chrome is open anyway.
+- **Build and install (Linux):** install Hutch (`npx electrobun` downloads it once), then `cd desktop && hutch install && hutch run build`. Extract `artifacts/linux-x64-Ayojak-Setup.tar.gz` and run `./installer`. It installs into `~/.local/share/dev.agentconsole.desktop/` and adds an app-menu entry and a Desktop icon.
+- **Tray:** Open Ayojak, Open in Browser, Retry, Quit. Closing the window keeps the tray icon. Quit ends the app; the console server and the sessions keep running.
+- **One copy:** a second start brings the window to the front, through `~/.config/ayojak/desktop.sock`.
+- **Window:** size and position are saved in `~/.config/ayojak/desktop-window.json`.
+- **Memory:** about 290 MB, measured on 20 Nov 2026. The app window (`ayojak open`) inside a Chrome that already runs needs about 100 MB, so it is the lighter choice when Chrome is open anyway.
 
 ## Advisor agent
 
@@ -236,7 +243,7 @@ agent-console install-launcher   # Linux: add "Agent Console" to the app menu
 
 ## Remote hosts
 
-Agent Console can run workers on other machines over SSH. A remote worker runs in tmux on the host. Its box appears on your canvas with a host badge.
+Ayojak can run workers on other machines over SSH. A remote worker runs in tmux on the host. Its box appears on your canvas with a host badge.
 
 ### What the host needs
 
@@ -258,7 +265,7 @@ Each host has a **Tunnel port**. A reverse tunnel carries the hooks and the cons
 To check one host from the shell, run:
 
 ```bash
-agent-console doctor --host <id>
+ayojak doctor --host <id>
 ```
 
 ### Group by Host
@@ -300,7 +307,7 @@ The remote workers keep running in tmux. Their boxes show `Host offline`. The co
 
 ## Config
 
-`~/.config/agent-console/config.json` (all keys are optional):
+`~/.config/ayojak/config.json` (all keys are optional):
 
 ```json
 {
@@ -321,16 +328,16 @@ The remote workers keep running in tmux. Their boxes show `Host offline`. The co
   - Linux: `XDG_DESKTOP_DIR` from `~/.config/user-dirs.dirs`, else `~/Desktop`.
   - No Desktop: the home folder.
 - **Windows:** the sessions run in tmux, and tmux is not a native Windows program. Run the console in WSL.
-- **Token:** `~/.config/agent-console/token` (mode 0600). `agent-console rotate-token` makes a new one. Restart the server and the sessions after you rotate it.
-- **State:** `~/.config/agent-console/state.json` holds the boxes, the positions, the connections and the activity.
-- **Per-session files:** `~/.config/agent-console/sessions/<id>/`. They hold the hooks and the MCP config, and they are passed with `--settings` and `--mcp-config`. Your global `~/.claude/settings.json` is never changed. The global hooks, env and MCP servers still apply (tested).
-- **Which window opens:** when the desktop app is installed, `agent-console` and `agent-console open` open it, and never a browser. Without it, or with `open --browser`, the browser app window opens.
-- **App window:** the console opens in its own window (`--app`) of Chrome, Edge, Chromium or Brave, with no tabs and no address bar. When that browser already runs, the window shares its processes, so it costs about the same memory as a tab. With no Chromium browser, it opens a normal tab. WSL uses Edge on the Windows side. On macOS and Windows you can also use the browser menu: Install Agent Console.
+- **Token:** `~/.config/ayojak/token` (mode 0600). `ayojak rotate-token` makes a new one. Restart the server and the sessions after you rotate it.
+- **State:** `~/.config/ayojak/state.json` holds the boxes, the positions, the connections and the activity.
+- **Per-session files:** `~/.config/ayojak/sessions/<id>/`. They hold the hooks and the MCP config, and they are passed with `--settings` and `--mcp-config`. Your global `~/.claude/settings.json` is never changed. The global hooks, env and MCP servers still apply (tested).
+- **Which window opens:** when the desktop app is installed, `ayojak` and `ayojak open` open it, and never a browser. Without it, or with `open --browser`, the browser app window opens.
+- **App window:** the console opens in its own window (`--app`) of Chrome, Edge, Chromium or Brave, with no tabs and no address bar. When that browser already runs, the window shares its processes, so it costs about the same memory as a tab. With no Chromium browser, it opens a normal tab. WSL uses Edge on the Windows side. On macOS and Windows you can also use the browser menu: Install Ayojak.
 - **HTTP hooks:** Claude Code posts each hook event to `http://127.0.0.1:<port>/hook/<Event>`. No process starts for a hook. One small `curl` command remains:
   - `SessionStart`, because Claude Code skips HTTP hooks on that event.
   - There is no Bash fail-safe. When the console does not answer, the HTTP guard hook fails and Claude Code runs the command. A guarded command is not checked while the console is down.
-  - Sessions started before this change keep the old `agent-console hook` commands until you restart them.
-- **MCP over HTTP:** each session reaches the console tools at `http://127.0.0.1:<port>/mcp` with its token and id in headers. No helper process runs for each session. A session started before this change keeps its old `agent-console mcp` helper until you restart it (⋯ → Restart (Resume)).
+  - Sessions started before this change keep the old `ayojak hook` commands until you restart them.
+- **MCP over HTTP:** each session reaches the console tools at `http://127.0.0.1:<port>/mcp` with its token and id in headers. No helper process runs for each session. A session started before this change keeps its old `ayojak mcp` helper until you restart it (⋯ → Restart (Resume)).
 - **OTel:** every session adds `agent.role`, `agent.name` and `agent.repo` to your existing `OTEL_RESOURCE_ATTRIBUTES`.
 
 ## Known limits (version 1)
@@ -359,7 +366,7 @@ Do this only when you want to change the code, or when there is no download for 
 
    ```bash
    git clone https://github.com/chiragbairwa/agent-console.git
-   cd agent-console
+   cd ayojak
    bun install
    mkdir -p ~/.local/bin && bun run install-bin
    ```
@@ -367,11 +374,11 @@ Do this only when you want to change the code, or when there is no download for 
 3. Check the setup and start the console:
 
    ```bash
-   agent-console doctor
-   agent-console
+   ayojak doctor
+   ayojak
    ```
 
-4. Optional: add **Agent Console** to the app menu with `agent-console install-launcher`.
+4. Optional: add **Ayojak** to the app menu with `ayojak install-launcher`.
 
 ### macOS
 
@@ -386,7 +393,7 @@ Do this only when you want to change the code, or when there is no download for 
 
    ```bash
    git clone https://github.com/chiragbairwa/agent-console.git
-   cd agent-console
+   cd ayojak
    bun install
    mkdir -p ~/.local/bin && bun run install-bin
    ```
@@ -400,8 +407,8 @@ Do this only when you want to change the code, or when there is no download for 
 4. Check the setup and start the console:
 
    ```bash
-   agent-console doctor
-   agent-console
+   ayojak doctor
+   ayojak
    ```
 
 5. Optional: build the desktop app. The first command makes the app icon (`assets/icon.iconset`) with `sips`. The build writes the app to `desktop/artifacts/`.
@@ -413,7 +420,7 @@ Do this only when you want to change the code, or when there is no download for 
 ## Develop
 
 ```bash
-bun test                     # 100+ tests; the e2e test runs only when dist/agent-console exists
+bun test                     # 100+ tests; the e2e test runs only when dist/ayojak exists
 bunx tsc --noEmit
 bun src/cli.ts serve         # run from source
 ```

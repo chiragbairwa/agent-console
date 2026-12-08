@@ -2,7 +2,7 @@
 
 ## Project structure
 
-Agent Console has a Bun/TypeScript CLI and server in `src/`. Agent-specific adapters live in `src/agents/`. Edit browser behavior, HTML, and CSS in `web/`. The Electrobun desktop wrapper has its own source and assets in `desktop/src/` and `desktop/assets/`. The separate Rust/GPUI application is a Cargo workspace under `native/`, with implementation crates in `native/crates/`.
+Ayojak has a Bun/TypeScript CLI and server in `src/`. Agent-specific adapters live in `src/agents/`. Edit browser behavior, HTML, and CSS in `web/`. The Electrobun desktop wrapper has its own source and assets in `desktop/src/` and `desktop/assets/`. The separate Rust/GPUI application is a Cargo workspace under `native/`, with implementation crates in `native/crates/`.
 
 ## Development commands
 
@@ -10,7 +10,7 @@ Run these commands from the repository root:
 
 - `bun install` installs TypeScript project dependencies.
 - `bun run src/cli.ts --help` shows the commands available when running the CLI from source.
-- `bun run build` compiles the executable to `dist/agent-console`.
+- `bun run build` compiles the executable to `dist/ayojak`.
 - `bun run typecheck` checks TypeScript without emitting files.
 - `bun test` runs the Bun test suite.
 
@@ -56,7 +56,7 @@ The app version uses `MAJOR.MINOR.PATCH`.
 The app version is in two files. They must always show the same value:
 
 - `package.json` → `"version"`
-- `src/mcp.ts` → `new McpServer({ name: 'agent-console', version: '…' })`
+- `src/mcp.ts` → `new McpServer({ name: 'ayojak', version: '…' })`
 
 The desktop app has its own version (`desktop/package.json` and `desktop/electrobun.config.ts`). Change it only when the branch changes files in `desktop/`. Use the same MINOR/PATCH rule, and keep these two desktop files the same.
 

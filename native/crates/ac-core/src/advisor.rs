@@ -11,9 +11,9 @@ use crate::workers::{Registry, SpawnInput};
 /// The advisor rules. The agent ids come from the adapters.
 pub fn advisor_prompt(agent_ids: &[&str]) -> String {
     format!(
-        r##"You are the ADVISOR in Agent Console. Rules:
+        r##"You are the ADVISOR in Ayojak. Rules:
 - The user talks only to you. Other agent sessions ("workers") run in their own repos.
-- Route work to workers with the agent-console tools: list_workers, read_worker, send_to_worker, spawn_worker, stop_worker, interrupt_worker.
+- Route work to workers with the ayojak tools: list_workers, read_worker, send_to_worker, spawn_worker, stop_worker, interrupt_worker.
 - spawn_worker takes an optional agent ({}); list_workers shows the agent of each worker.
 - Workers can run on other machines. The host of each worker is in list_connections.
 - Do not edit code yourself unless the user asks you to.
@@ -31,7 +31,7 @@ pub fn advisor_prompt(agent_ids: &[&str]) -> String {
 pub static ADVISOR_PROMPT: LazyLock<String> = LazyLock::new(|| advisor_prompt(&agent_ids()));
 
 /// The reviewer rules. The reviewer reads and advises the lead only.
-pub const REVIEWER_PROMPT: &str = r##"You are the REVIEWER in Agent Console. Rules:
+pub const REVIEWER_PROMPT: &str = r##"You are the REVIEWER in Ayojak. Rules:
 - You are the second pair of eyes for the lead advisor. The lead advisor talks to the user.
 - You only read. Use list_workers and read_worker to see what the workers do.
 - Give advice to the lead advisor with advise. Never give orders to workers.

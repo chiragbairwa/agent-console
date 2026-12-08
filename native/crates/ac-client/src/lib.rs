@@ -1,4 +1,4 @@
-//! The client of the Agent Console server: the HTTP and WebSocket contract.
+//! The client of the Ayojak server: the HTTP and WebSocket contract.
 //!
 //! This crate has no GPU and no window. It builds and tests on any machine.
 

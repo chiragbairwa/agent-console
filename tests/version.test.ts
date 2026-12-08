@@ -11,7 +11,7 @@ test('VERSION is the package.json version and the MCP server version', () => {
 
 describe('versionLabel', () => {
   test('same version: the plain version', () => {
-    expect(versionLabel('0.6.0', '0.6.0')).toEqual({ text: 'v0.6.0', stale: false, title: 'Agent Console v0.6.0' });
+    expect(versionLabel('0.6.0', '0.6.0')).toEqual({ text: 'v0.6.0', stale: false, title: 'Ayojak v0.6.0' });
   });
   test('no server version yet: the page version', () => {
     expect(versionLabel('0.6.0', undefined)).toMatchObject({ text: 'v0.6.0', stale: false });
